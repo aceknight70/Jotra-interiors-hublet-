@@ -9,24 +9,43 @@ import DisplayFloor from './components/DisplayFloor';
 import PhotoGallery from './components/PhotoGallery';
 import HubAlly from './components/HubAlly';
 import HubTenant from './components/HubTenant';
+import PublicProofPage from './components/PublicProofPage';
+import CategoryPage from './components/CategoryPage';
 import DraggableFloatingButtons from './components/DraggableFloatingButtons';
 import { JotraTenant } from './hubServices';
+import {
+  CATEGORY_PAGES,
+  HOME_SEO,
+  SeoCategoryPage,
+  WHATSAPP_URL,
+  applyDocumentSeo,
+  getCategoryPageByPath,
+  getCategoryPageByView,
+} from './seoConfig';
 import { Hexagon, Lock, LogOut, Wrench, Handshake, Store, X } from 'lucide-react';
 
 export default function App() {
-  // Synchronous URL param check to skip landing page completely on ?tenant or ?ally
+  // Synchronous URL param & pathname check to skip landing page on ?proof, ?tenant, ?ally, or category pages
   const [routeInfo] = useState(() => {
-    if (typeof window === 'undefined') return { view: 'client', ally: null, tenant: null };
+    if (typeof window === 'undefined') return { view: 'client', ally: null, tenant: null, proof: null };
     const params = new URLSearchParams(window.location.search);
+    const proof = params.get('proof');
     const ally = params.get('ally');
     const tenant = params.get('tenant');
+    if (proof) {
+      return { view: 'proof', ally: null, tenant: null, proof };
+    }
     if (tenant) {
-      return { view: 'hubtenant', ally: null, tenant };
+      return { view: 'hubtenant', ally: null, tenant, proof: null };
     }
     if (ally) {
-      return { view: 'hubally', ally, tenant: null };
+      return { view: 'hubally', ally, tenant: null, proof: null };
     }
-    return { view: 'client', ally: null, tenant: null };
+    const categoryPage = getCategoryPageByPath(window.location.pathname);
+    if (categoryPage) {
+      return { view: categoryPage.viewKey, ally: null, tenant: null, proof: null };
+    }
+    return { view: 'client', ally: null, tenant: null, proof: null };
   });
 
   const [view, setViewState] = useState<string>(routeInfo.view);
@@ -37,13 +56,15 @@ export default function App() {
   const [pin, setPin] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  // Referral tracking state
+  // Referral & proof tracking state
   const [allyParamCode, setAllyParamCode] = useState<string | null>(routeInfo.ally);
   const [tenantParamCode, setTenantParamCode] = useState<string | null>(routeInfo.tenant);
+  const [proofParamToken, setProofParamToken] = useState<string | null>(routeInfo.proof);
   const [activeReferralTenant, setActiveReferralTenant] = useState<JotraTenant | null>(null);
 
   // Session-only Manager Authentication state (resets on refresh, close, or explicit lock)
   const [isManagerAuthenticated, setIsManagerAuthenticated] = useState<boolean>(false);
+  const [isInsideTenantSpace, setIsInsideTenantSpace] = useState<boolean>(false);
 
   useEffect(() => {
     initStore();
@@ -52,16 +73,53 @@ export default function App() {
 
     // Dynamic param update if changed post-mount
     const params = new URLSearchParams(window.location.search);
+    const proof = params.get('proof');
     const ally = params.get('ally');
     const tenant = params.get('tenant');
-    if (ally && ally !== allyParamCode) {
+    if (proof && proof !== proofParamToken) {
+      setProofParamToken(proof);
+      setViewState('proof');
+    } else if (ally && ally !== allyParamCode) {
       setAllyParamCode(ally);
       setViewState('hubally');
     } else if (tenant && tenant !== tenantParamCode) {
       setTenantParamCode(tenant);
       setViewState('hubtenant');
     }
+
+    const handlePopState = () => {
+      const cat = getCategoryPageByPath(window.location.pathname);
+      if (cat) {
+        setViewState(cat.viewKey);
+      } else {
+        setViewState('client');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  useEffect(() => {
+    if (view === 'client') {
+      applyDocumentSeo(HOME_SEO.title, HOME_SEO.description, HOME_SEO.path);
+    }
+  }, [view]);
+
+  const navigateToCategory = (page: SeoCategoryPage) => {
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({}, '', page.path);
+    }
+    setViewState(page.viewKey);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToHome = () => {
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({}, '', '/');
+    }
+    setViewState('client');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const setView = (newView: string) => {
     if (newView === 'staff' && !isStaffLoggedIn) {
@@ -138,6 +196,43 @@ export default function App() {
     );
   };
 
+  // View: Public Read-Only Proof Page (?proof=TOKEN)
+  if (view === 'proof' && proofParamToken) {
+    return (
+      <PublicProofPage
+        token={proofParamToken}
+        onGoToShowroom={() => {
+          if (typeof window !== 'undefined' && window.history?.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('proof');
+            window.history.replaceState({}, '', url.toString());
+          }
+          setProofParamToken(null);
+          setViewState('client');
+        }}
+      />
+    );
+  }
+
+  // View: Dedicated SEO Category Pages (/doors, /turkish-furniture, /ceilings-and-decor)
+  const activeCategoryPage = getCategoryPageByView(view);
+  if (activeCategoryPage) {
+    return (
+      <>
+        <CategoryPage
+          page={activeCategoryPage}
+          onNavigateHome={navigateToHome}
+          onEnterShowroom={handleEnterOrb}
+          onNavigateCategory={navigateToCategory}
+        />
+        <DraggableFloatingButtons
+          onOpenTenant={() => setView('hubtenant')}
+          onOpenAlly={() => setView('hubally')}
+        />
+      </>
+    );
+  }
+
   // View: Client Showroom Home Screen
   if (view === 'client') {
     return (
@@ -151,6 +246,36 @@ export default function App() {
             </button>
             <nav className="hidden md:flex gap-6 font-bold text-sm text-neutral-500 items-center">
               <a href="#" className="text-neutral-900">Showroom</a>
+              <a
+                href="/doors"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToCategory(CATEGORY_PAGES[0]);
+                }}
+                className="hover:text-neutral-900"
+              >
+                Doors
+              </a>
+              <a
+                href="/turkish-furniture"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToCategory(CATEGORY_PAGES[1]);
+                }}
+                className="hover:text-neutral-900"
+              >
+                Turkish Furniture
+              </a>
+              <a
+                href="/ceilings-and-decor"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToCategory(CATEGORY_PAGES[2]);
+                }}
+                className="hover:text-neutral-900"
+              >
+                Ceilings &amp; Décor
+              </a>
               
               {/* HubAlly and HubTenant Top Navigation */}
               <button 
@@ -178,9 +303,9 @@ export default function App() {
 
         <main className="flex-1 flex flex-col items-center justify-center p-8 text-center">
           <div className="max-w-3xl mx-auto space-y-8">
-            <h2 className="text-5xl md:text-7xl font-black tracking-tighter leading-tight text-neutral-900">
-              Premium Furnishings, Doors, Ceilings, Gates & Interiors.
-            </h2>
+            <h1 className="text-5xl md:text-7xl font-black tracking-tighter leading-tight text-neutral-900">
+              Premium Furnishings, Doors, Ceilings, Gates &amp; Interiors.
+            </h1>
             <p className="text-xl text-neutral-500 max-w-xl mx-auto">
               Browse Jotra's full collection, get instant price estimates, and request your quote — all in one place.
             </p>
@@ -234,6 +359,29 @@ export default function App() {
               </div>
             </div>
 
+            {/* CATEGORY PAGES LINKS */}
+            <section aria-label="Browse by category" className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-4xl mx-auto text-left">
+              {CATEGORY_PAGES.map((cat) => (
+                <a
+                  key={cat.slug}
+                  href={cat.path}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToCategory(cat);
+                  }}
+                  className="bg-white border border-neutral-200 hover:border-amber-500 rounded-2xl p-5 shadow-sm transition-colors flex flex-col justify-between"
+                >
+                  <div>
+                    <h2 className="text-base font-black text-neutral-900">{cat.heading}</h2>
+                    <p className="text-xs text-neutral-600 mt-1.5 leading-relaxed">{cat.intro}</p>
+                  </div>
+                  <span className="text-xs font-black text-amber-600 mt-3 inline-block">
+                    View {cat.navLabel} →
+                  </span>
+                </a>
+              ))}
+            </section>
+
             {/* STAFF ACCESS & CHANNELS CARD SECTION */}
             <div className="pt-12 border-t border-neutral-200 mt-12 grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto text-left">
               {/* Staff Access Card */}
@@ -268,7 +416,7 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <a 
-                    href="https://wa.me/2348110891806" 
+                    href={WHATSAPP_URL} 
                     target="_blank" 
                     rel="noopener noreferrer"
                     referrerPolicy="no-referrer" 
@@ -367,7 +515,7 @@ export default function App() {
           
           <div className="flex gap-3">
             <button
-              onClick={() => setView('client')}
+              onClick={navigateToHome}
               className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-full text-xs font-bold transition-colors text-neutral-300 hover:text-white"
             >
               ← Back to Orb Front
@@ -424,6 +572,7 @@ export default function App() {
             onGoToShowroom={() => setView('client')}
             isManagerAuthenticated={isManagerAuthenticated}
             setIsManagerAuthenticated={setIsManagerAuthenticated}
+            onTenantSpaceChange={setIsInsideTenantSpace}
           />
         )}
         {view === 'repair' && <RepairDashboard />}
@@ -459,6 +608,7 @@ export default function App() {
       <DraggableFloatingButtons 
         onOpenTenant={() => setView('hubtenant')} 
         onOpenAlly={() => setView('hubally')} 
+        hideWhatsApp={view === 'hubtenant' && isInsideTenantSpace}
       />
     </div>
   );

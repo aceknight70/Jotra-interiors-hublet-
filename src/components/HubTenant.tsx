@@ -14,6 +14,8 @@ import {
   recordCommission, updateCommissionStatus, fetchMasterNotifications, markNotificationSeen,
   uploadTenantPhoto, hashPin, getManagerPinHash, setManagerPin
 } from '../hubServices';
+import MyProofPage from './MyProofPage';
+import TenantProofReview from './TenantProofReview';
 
 interface HubTenantProps {
   onBack?: () => void;
@@ -23,6 +25,7 @@ interface HubTenantProps {
   onGoToShowroom?: () => void;
   isManagerAuthenticated?: boolean;
   setIsManagerAuthenticated?: (v: boolean) => void;
+  onTenantSpaceChange?: (inTenantSpace: boolean) => void;
 }
 
 // Public base URL setting for shareable links; falls back to window.location.origin if empty
@@ -81,7 +84,8 @@ export default function HubTenant({
   onSetReferralBanner,
   onGoToShowroom,
   isManagerAuthenticated,
-  setIsManagerAuthenticated
+  setIsManagerAuthenticated,
+  onTenantSpaceChange
 }: HubTenantProps) {
   // Navigation & Tenant state
   const [tenants, setTenants] = useState<JotraTenant[]>([]);
@@ -95,6 +99,7 @@ export default function HubTenant({
 
   // Active space view
   const [activeTab, setActiveTab] = useState<'gallery' | 'products' | 'admin'>('gallery');
+  const [ownerSubTab, setOwnerSubTab] = useState<'dashboard' | 'proof'>('dashboard');
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   // Tenant Authentication
@@ -162,6 +167,10 @@ export default function HubTenant({
   const [masterPinError, setMasterPinError] = useState('');
   const [masterPinSuccess, setMasterPinSuccess] = useState('');
   const [isSavingManagerPin, setIsSavingManagerPin] = useState(false);
+
+  // Hublet HTML Code Exporter state
+  const [isHtmlCodeCopied, setIsHtmlCodeCopied] = useState(false);
+  const [isHtmlTicked, setIsHtmlTicked] = useState(false);
 
   // Load Tenants list
   const loadTenants = async () => {
@@ -245,10 +254,22 @@ export default function HubTenant({
     setPinInput('');
     setPinError('');
     setActiveTab('gallery');
+    setOwnerSubTab('dashboard');
     
     // Load products
     fetchTenantProducts(selectedTenant.id).then(setTenantProducts);
   }, [selectedTenant?.id]);
+
+  // Tell parent when customer is inside a tenant's own space
+  useEffect(() => {
+    onTenantSpaceChange?.(Boolean(selectedTenant) && !isManagerMode);
+  }, [selectedTenant, isManagerMode, onTenantSpaceChange]);
+
+  useEffect(() => {
+    return () => {
+      onTenantSpaceChange?.(false);
+    };
+  }, [onTenantSpaceChange]);
 
   // Load authenticated data for tenant
   const loadAuthenticatedTenantData = async (tenantId: string) => {
@@ -341,6 +362,7 @@ export default function HubTenant({
 
   const handleTenantLogout = () => {
     setIsTenantAuthenticated(false);
+    setOwnerSubTab('dashboard');
     setActiveTab('gallery');
   };
 
@@ -1076,7 +1098,7 @@ export default function HubTenant({
                 }`}
               >
                 <Lock className="w-3.5 h-3.5" />
-                {isTenantAuthenticated ? 'Tenant Space Dashboard' : 'Tenant Private Access'}
+                Owner Access
               </button>
             </div>
           </div>
@@ -1286,9 +1308,9 @@ export default function HubTenant({
                   <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto mb-4">
                     <KeyRound className="w-8 h-8" />
                   </div>
-                  <h3 className="text-xl font-black text-white">Tenant Private Access</h3>
+                  <h3 className="text-xl font-black text-white">Owner Access</h3>
                   <p className="text-xs text-neutral-400 mt-1 mb-6">
-                    Enter your private 4-digit PIN to manage {selectedTenant.tenant_name}'s gallery, products, orders and earnings.
+                    Enter your private 4-digit PIN to manage {selectedTenant.tenant_name}'s gallery, products, orders, earnings and proof page.
                   </p>
 
                   <form onSubmit={handleTenantLogin} className="space-y-4">
@@ -1337,8 +1359,8 @@ export default function HubTenant({
                         <CheckCircle className="w-6 h-6" />
                       </div>
                       <div>
-                        <div className="text-sm font-black text-white">Logged in as {selectedTenant.tenant_name}</div>
-                        <div className="text-xs text-neutral-400">You can edit your gallery, products, and view private orders & earnings.</div>
+                        <div className="text-sm font-black text-white">Owner Access · {selectedTenant.tenant_name}</div>
+                        <div className="text-xs text-neutral-400">You can edit your gallery, products, view private orders & earnings, or manage My Proof Page.</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1361,6 +1383,36 @@ export default function HubTenant({
                     </div>
                   </div>
 
+                  {/* Owner Access Tabs: Orders & Earnings vs My Proof Page */}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOwnerSubTab('dashboard')}
+                      className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
+                        ownerSubTab === 'dashboard'
+                          ? 'bg-emerald-600 text-white shadow-md'
+                          : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      Orders & Earnings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOwnerSubTab('proof')}
+                      className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
+                        ownerSubTab === 'proof'
+                          ? 'bg-emerald-600 text-white shadow-md'
+                          : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      My Proof Page
+                    </button>
+                  </div>
+
+                  {ownerSubTab === 'proof' ? (
+                    <MyProofPage tenant={selectedTenant} commissions={tenantCommissions} />
+                  ) : (
+                    <>
                   {/* Section A: Customer Orders for this Tenant */}
                   <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-xl">
                     <div className="flex items-center justify-between mb-4">
@@ -1510,6 +1562,8 @@ export default function HubTenant({
                       </div>
                     )}
                   </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -2243,6 +2297,94 @@ export default function HubTenant({
                   >
                     <Lock className="w-4 h-4" /> Lock Manager Hub Now
                   </button>
+                </div>
+              </div>
+
+              {/* MASTER SECTION: TENANT PROOF REVIEW */}
+              <TenantProofReview tenants={managerTenants} />
+
+              {/* SINGLE-FILE VANILLA HTML HUBLET CODE WITH TICK BOX */}
+              <div className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">Single-File Production Code</span>
+                    <h5 className="text-base font-black text-white mt-0.5">Jotra Interiors Hublet HTML Code</h5>
+                    <p className="text-xs text-neutral-400">
+                      Standalone single-file vanilla HTML/JavaScript hublet for cross-project integration.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-2 cursor-pointer bg-neutral-900 border border-neutral-700 hover:border-amber-400 px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-200 transition-colors">
+                      <input 
+                        type="checkbox" 
+                        checked={isHtmlTicked} 
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setIsHtmlTicked(checked);
+                          if (checked) {
+                            fetch('/JotraInteriors_Hublet.html')
+                              .then(res => res.text())
+                              .then(code => {
+                                navigator.clipboard.writeText(code);
+                                setIsHtmlCodeCopied(true);
+                                setTimeout(() => setIsHtmlCodeCopied(false), 3000);
+                              })
+                              .catch(() => {
+                                setIsHtmlCodeCopied(true);
+                                setTimeout(() => setIsHtmlCodeCopied(false), 3000);
+                              });
+                          }
+                        }}
+                        className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                      />
+                      <span>{isHtmlTicked ? '✓ Ticked' : 'Tick to Copy HTML'}</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fetch('/JotraInteriors_Hublet.html')
+                          .then(res => res.text())
+                          .then(code => {
+                            navigator.clipboard.writeText(code);
+                            setIsHtmlTicked(true);
+                            setIsHtmlCodeCopied(true);
+                            setTimeout(() => setIsHtmlCodeCopied(false), 3000);
+                          })
+                          .catch(() => {
+                            setIsHtmlCodeCopied(true);
+                            setTimeout(() => setIsHtmlCodeCopied(false), 3000);
+                          });
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 shadow-md ${
+                        isHtmlCodeCopied 
+                          ? 'bg-emerald-500 text-white shadow-emerald-500/25 ring-2 ring-emerald-400' 
+                          : 'bg-amber-500 hover:bg-amber-400 text-neutral-950 shadow-amber-500/25'
+                      }`}
+                    >
+                      {isHtmlCodeCopied ? (
+                        <>
+                          <Check className="w-4 h-4 text-white" /> Copied ✓
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="w-4 h-4" /> Copy HTML Code
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-3 font-mono text-[11px] text-neutral-400 max-h-48 overflow-y-auto leading-relaxed select-all">
+                  <div className="text-neutral-500 font-bold mb-1">// Preview (Click above to copy full 25KB single-file HTML):</div>
+                  <pre className="text-neutral-300 whitespace-pre-wrap break-all">{`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Jotra Interiors Hublet</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+... [Complete Jotra Interiors Hublet with HubTenant, HubAlly, Get Link & PIN Manager Hub]`}</pre>
                 </div>
               </div>
             </div>
