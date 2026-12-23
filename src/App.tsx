@@ -302,12 +302,21 @@ export default function App() {
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-          <div className="max-w-3xl mx-auto space-y-8">
-            <h1 className="text-5xl md:text-7xl font-black tracking-tighter leading-tight text-neutral-900">
-              Premium Furnishings, Doors, Ceilings, Gates &amp; Interiors.
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="pt-2 pb-2 flex justify-center">
+              <img
+                src="/assets/aistudio/Jotra_Interiors_Logo_600_1898c18f.jpg"
+                alt="Jotra Interiors logo"
+                width={208}
+                height={208}
+                className="w-44 sm:w-52 h-auto mx-auto rounded-2xl shadow-md"
+              />
+            </div>
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tighter leading-tight text-neutral-900">
+              Jotra Interiors: King of Doors &amp; Imported Turkish Furniture
             </h1>
             <p className="text-xl text-neutral-500 max-w-xl mx-auto">
-              Browse Jotra's full collection, get instant price estimates, and request your quote — all in one place.
+              Security doors, Turkish furniture, ceilings, gates and décor. Serving Warri, Effurun and Udu.
             </p>
             
             {/* HERO TILES SECTION: Jotra Orb with HubAlly (Blue) & HubTenant (Green) below it */}
