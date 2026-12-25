@@ -2,9 +2,18 @@ export const SITE_URL = 'https://jotra-interiors.hublet.cc';
 export const BUSINESS_NAME = 'Jotra Interior';
 export const BUSINESS_TAGLINE =
   'King of Doors, Imported Builders and Imported Turkish Furniture';
+export const BUSINESS_TAGLINE_BRACKETS =
+  '(Doors, Furniture, Ceilings and Other Interiors)';
 export const BUSINESS_DESCRIPTION =
-  'Jotra Interior is the King of Doors, Imported Builders and Imported Turkish Furniture on Airport Road, Warri. We sell high quality security doors in almost every type, including Israeli, Turkish, Chinese and aluminium doors. We also sell luxury Turkish furniture, PVC ceilings, roofing sheets and stainless handrails for homes and offices. Serving Warri, Effurun and Uvwie.';
+  'Jotra Interior is the King of Doors, Imported Builders and Imported Turkish Furniture on Airport Road, Warri. We sell high quality security doors in almost every type, including Israeli, Turkish, Chinese and aluminium doors. We also sell luxury Turkish furniture, PVC ceilings, roofing sheets, stainless handrails, and other interior, building and interior design materials. Serving Warri, Effurun (Uvwie), Udu and environs.';
+export const BUSINESS_ABOUT_PARAGRAPH_2 =
+  'Visit our showroom on Airport Road, Effurun, or on DSC Express Road, Udu, from 8:30 am to 5 pm. Our digital storefront is at your service 24 hours a day.';
+export const BUSINESS_SHORT_LINE =
+  'Security doors, Turkish furniture, PVC ceilings, roofing sheets, stainless handrails and building materials. Serving Warri, Effurun (Uvwie), Udu and environs.';
 export const ALSO_SEARCHED_TEXT = 'Also searched as Jotra Interiors.';
+export const STOREFRONT_IMAGE_PATH = '/jotra-storefront.jpg';
+export const JOTRA_LOGO_PATH = '/jotra-logo.jpg';
+export const JOTRA_LOGO_TRANSPARENT_PATH = '/jotra-logo-transparent.png';
 // Single setting for Jotra Interior's own business number.
 // Never place any tenant's (e.g. RueRack / Shedrack's) number here.
 export const BUSINESS_PHONE_DISPLAY = '+234 806 678 8360';
@@ -12,6 +21,12 @@ const BUSINESS_PHONE_DIGITS = BUSINESS_PHONE_DISPLAY.replace(/[^0-9]/g, '');
 export const BUSINESS_PHONE = `+${BUSINESS_PHONE_DIGITS}`;
 export const WHATSAPP_URL = `https://wa.me/${BUSINESS_PHONE_DIGITS}`;
 export const FACEBOOK_URL = 'https://facebook.com/jotrainteriors';
+export const INSTAGRAM_URL = 'https://www.instagram.com/jotrainteriorofficial';
+// Leave empty to hide the TikTok button until an official URL is ready.
+export const TIKTOK_URL = '';
+export const WEBSITE_URLS = [
+  { label: 'www.jotrainteriors.com.ng', href: 'https://www.jotrainteriors.com.ng/' },
+];
 
 export interface SeoCategoryPage {
   slug: 'doors' | 'turkish-furniture' | 'ceilings-and-decor';
@@ -30,6 +45,12 @@ export const HOME_SEO = {
   title: 'Jotra Interior | King of Doors, Imported Builders and Turkish Furniture, Warri',
   description: BUSINESS_DESCRIPTION,
   path: '/',
+};
+
+export const STOREFRONT_SEO = {
+  title: 'Digital Storefront | Jotra Interior Warri',
+  description: BUSINESS_DESCRIPTION,
+  path: '/storefront',
 };
 
 export const CATEGORY_PAGES: SeoCategoryPage[] = [

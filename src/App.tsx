@@ -7,10 +7,13 @@ import GoodsHub from './components/GoodsHub';
 import WarehouseDashboard from './components/WarehouseDashboard';
 import DisplayFloor from './components/DisplayFloor';
 import PhotoGallery from './components/PhotoGallery';
+import RefurbishedGoods from './components/RefurbishedGoods';
+import ContactStaff from './components/ContactStaff';
 import HubAlly from './components/HubAlly';
 import HubTenant from './components/HubTenant';
 import PublicProofPage from './components/PublicProofPage';
 import CategoryPage from './components/CategoryPage';
+import EntrancePage from './components/EntrancePage';
 import DraggableFloatingButtons from './components/DraggableFloatingButtons';
 import { JotraTenant, getTenantByCode } from './hubServices';
 import {
@@ -28,23 +31,51 @@ import {
 } from './jotraSecurity';
 import {
   ALSO_SEARCHED_TEXT,
+  BUSINESS_ABOUT_PARAGRAPH_2,
   BUSINESS_DESCRIPTION,
   BUSINESS_NAME,
   BUSINESS_PHONE,
+  BUSINESS_SHORT_LINE,
   BUSINESS_TAGLINE,
+  BUSINESS_TAGLINE_BRACKETS,
   CATEGORY_PAGES,
+  FACEBOOK_URL,
   HOME_SEO,
+  INSTAGRAM_URL,
+  JOTRA_LOGO_PATH,
+  STOREFRONT_IMAGE_PATH,
+  STOREFRONT_SEO,
+  TIKTOK_URL,
+  WEBSITE_URLS,
   SeoCategoryPage,
   applyDocumentSeo,
   getCategoryPageByPath,
   getCategoryPageByView,
 } from './seoConfig';
-import { Check, Hexagon, KeyRound, Lock, LogOut, Wrench, Handshake, Store, X } from 'lucide-react';
+import { ArrowLeft, Check, Globe, Hexagon, KeyRound, Lock, LogOut, Wrench, Handshake, Store, X } from 'lucide-react';
+
+const WhatsAppBrandIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.46 0 .1 5.36.1 11.96c0 2.1.55 4.16 1.6 5.97L0 24l6.24-1.64a11.9 11.9 0 0 0 5.82 1.49h.01c6.6 0 11.96-5.36 11.96-11.96 0-3.2-1.24-6.2-3.51-8.41ZM12.07 21.8h-.01a9.86 9.86 0 0 1-5.02-1.37l-.36-.21-3.7.97.99-3.61-.24-.37a9.86 9.86 0 0 1-1.51-5.25c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.89 7c0 5.45-4.44 9.83-9.94 9.83Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.48-1.75-1.65-2.05-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.87 1.22 3.07.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z" />
+  </svg>
+);
+
+const InstagramBrandIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069Zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073Zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324ZM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881Z" />
+  </svg>
+);
+
+const TikTokBrandIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1Z" />
+  </svg>
+);
 
 export default function App() {
-  // Synchronous URL param & pathname check to skip landing page on ?proof, ?tenant, ?ally, or category pages
+  // Synchronous URL param & pathname check to skip entrance page on ?proof, ?tenant, ?ally, /storefront, or category pages
   const [routeInfo] = useState(() => {
-    if (typeof window === 'undefined') return { view: 'client', ally: null, tenant: null, proof: null };
+    if (typeof window === 'undefined') return { view: 'entrance', ally: null, tenant: null, proof: null };
     const params = new URLSearchParams(window.location.search);
     const proof = params.get('proof');
     const ally = params.get('ally');
@@ -58,14 +89,19 @@ export default function App() {
     if (ally) {
       return { view: 'hubally', ally, tenant: null, proof: null };
     }
-    const categoryPage = getCategoryPageByPath(window.location.pathname);
+    const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    if (cleanPath === '/storefront') {
+      return { view: 'client', ally: null, tenant: null, proof: null };
+    }
+    const categoryPage = getCategoryPageByPath(cleanPath);
     if (categoryPage) {
       return { view: categoryPage.viewKey, ally: null, tenant: null, proof: null };
     }
-    return { view: 'client', ally: null, tenant: null, proof: null };
+    return { view: 'entrance', ally: null, tenant: null, proof: null };
   });
 
   const [view, setViewState] = useState<string>(routeInfo.view);
+  const [headerThumbMissing, setHeaderThumbMissing] = useState(false);
 
   // In-memory ONLY staff session (never stored in localStorage, sessionStorage, or URL)
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
@@ -132,11 +168,16 @@ export default function App() {
     }
 
     const handlePopState = () => {
-      const cat = getCategoryPageByPath(window.location.pathname);
+      const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      if (cleanPath === '/storefront') {
+        setViewState('client');
+        return;
+      }
+      const cat = getCategoryPageByPath(cleanPath);
       if (cat) {
         setViewState(cat.viewKey);
       } else {
-        setViewState('client');
+        setViewState('entrance');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -178,8 +219,10 @@ export default function App() {
   }, [tenantParamCode]);
 
   useEffect(() => {
-    if (view === 'client') {
+    if (view === 'entrance') {
       applyDocumentSeo(HOME_SEO.title, HOME_SEO.description, HOME_SEO.path);
+    } else if (view === 'client') {
+      applyDocumentSeo(STOREFRONT_SEO.title, STOREFRONT_SEO.description, STOREFRONT_SEO.path);
     }
   }, [view]);
 
@@ -193,9 +236,17 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const navigateToHome = () => {
+  const navigateToEntrance = () => {
     if (typeof window !== 'undefined' && window.history?.pushState) {
       window.history.pushState({}, '', '/');
+    }
+    setViewState('entrance');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateToHome = () => {
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState({}, '', '/storefront');
     }
     setViewState('client');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -590,17 +641,56 @@ export default function App() {
     );
   }
 
-  // View: Client Showroom Home Screen
+  // View: Front Entrance Page (/)
+  if (view === 'entrance') {
+    return (
+      <>
+        {renderPersistentBanner()}
+        <EntrancePage onEnterStorefront={navigateToHome} />
+        <DraggableFloatingButtons
+          whatsappNumber={jotraWhatsappNumber}
+          referralCode={activeReferralCode}
+        />
+      </>
+    );
+  }
+
+  // View: Digital Storefront Home Screen (/storefront)
   if (view === 'client') {
     return (
-      <div className="min-h-screen bg-white text-neutral-900 font-sans flex flex-col relative">
+      <div className="min-h-screen bg-white text-neutral-900 font-sans flex flex-col relative overflow-x-hidden">
         {renderPersistentBanner()}
 
         <header className="bg-white border-b border-neutral-200 p-4 sticky top-0 z-10">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <button className="text-sm text-neutral-700 hover:text-neutral-900 font-black flex items-center gap-2">
-              {BUSINESS_NAME}
-            </button>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToEntrance();
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-xs font-bold text-neutral-800 inline-flex items-center gap-1 transition-colors flex-shrink-0"
+                title="Back to entrance"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Back
+              </a>
+              <div className="flex items-center gap-2 min-w-0">
+                {!headerThumbMissing && (
+                  <img
+                    src={STOREFRONT_IMAGE_PATH}
+                    alt="Jotra Interior storefront"
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 rounded-lg object-cover border border-neutral-200 flex-shrink-0"
+                    onError={() => setHeaderThumbMissing(true)}
+                  />
+                )}
+                <span className="text-sm text-neutral-900 font-black truncate">
+                  {BUSINESS_NAME}
+                </span>
+              </div>
+            </div>
             <nav className="hidden md:flex gap-6 font-bold text-sm text-neutral-500 items-center">
               <a href="#" className="text-neutral-900">Showroom</a>
               <a
@@ -659,21 +749,27 @@ export default function App() {
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-          <div className="max-w-3xl mx-auto space-y-6">
+          <div className="max-w-3xl mx-auto space-y-6 jotra-fade-in">
             <div className="pt-2 pb-2 flex justify-center">
               <img
-                src="/assets/aistudio/Screenshot_20261225_122117_ChatGPT_6e564358.jpg"
+                src={JOTRA_LOGO_PATH}
                 alt="Jotra Interior logo"
                 width={208}
                 height={208}
+                loading="eager"
+                decoding="sync"
+                fetchPriority="high"
                 className="w-44 sm:w-52 h-auto mx-auto bg-white mix-blend-multiply"
               />
             </div>
             <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tighter leading-tight text-neutral-900">
               {BUSINESS_TAGLINE}
             </h1>
+            <p className="text-sm sm:text-base font-bold text-[#6B0F1A] -mt-3">
+              {BUSINESS_TAGLINE_BRACKETS}
+            </p>
             <p className="text-lg sm:text-xl text-neutral-600 max-w-2xl mx-auto">
-              Security doors, Turkish furniture, PVC ceilings, roofing sheets, stainless handrails and building materials. Serving Warri, Effurun and Uvwie.
+              {BUSINESS_SHORT_LINE}
             </p>
             
             {/* HERO TILES SECTION: Jotra Interior HUB with HubAlly (Blue) & HubTenant (Green) below it */}
@@ -690,38 +786,48 @@ export default function App() {
               {/* TWO TILES SIDE BY SIDE BELOW JOTRA INTERIOR HUB: BLUE HubAlly & GREEN HubTenant */}
               <div className="grid grid-cols-2 gap-3 w-full items-stretch">
                 {/* BLUE TILE: HubAlly */}
-                <button
-                  onClick={() => setView('hubally')}
-                  className="p-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white shadow-[0_8px_20px_rgba(37,99,235,0.25)] hover:shadow-[0_12px_28px_rgba(37,99,235,0.4)] transition-all transform hover:-translate-y-1 text-left flex flex-col justify-between border border-blue-400/40 cursor-pointer h-full"
-                >
-                  <div>
-                    <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center mb-2">
-                      <Handshake className="w-4 h-4 text-white" />
+                <div className="flex flex-col">
+                  <button
+                    onClick={() => setView('hubally')}
+                    className="p-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white shadow-[0_8px_20px_rgba(37,99,235,0.25)] hover:shadow-[0_12px_28px_rgba(37,99,235,0.4)] transition-all transform hover:-translate-y-1 text-left flex flex-col justify-between border border-blue-400/40 cursor-pointer h-full"
+                  >
+                    <div>
+                      <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center mb-2">
+                        <Handshake className="w-4 h-4 text-white" />
+                      </div>
+                      <span className="text-[10px] font-black tracking-widest uppercase opacity-80 block">Allies</span>
+                      <span className="text-base font-black leading-tight block">HubAlly</span>
+                      <p className="text-xs text-white font-normal mt-1 leading-snug">
+                        Other businesses with digital storefronts connected to Jotra. Tap to visit them.
+                      </p>
                     </div>
-                    <span className="text-[10px] font-black tracking-widest uppercase opacity-80 block">Allies</span>
-                    <span className="text-base font-black leading-tight block">HubAlly</span>
-                    <p className="text-xs text-white font-normal mt-1 leading-snug">
-                      Other businesses with digital storefronts connected to Jotra. Tap to visit them.
-                    </p>
-                  </div>
-                </button>
+                  </button>
+                  <p className="text-[11px] text-neutral-500 leading-snug text-left mt-1.5 px-1">
+                    Allies are other businesses connected to Jotra Interior. Tap to visit their digital storefronts.
+                  </p>
+                </div>
 
                 {/* GREEN TILE: HubTenant */}
-                <button
-                  onClick={() => setView('hubtenant')}
-                  className="p-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:shadow-[0_12px_28px_rgba(5,150,105,0.4)] transition-all transform hover:-translate-y-1 text-left flex flex-col justify-between border border-emerald-400/40 cursor-pointer h-full"
-                >
-                  <div>
-                    <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center mb-2">
-                      <Store className="w-4 h-4 text-white" />
+                <div className="flex flex-col">
+                  <button
+                    onClick={() => setView('hubtenant')}
+                    className="p-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:shadow-[0_12px_28px_rgba(5,150,105,0.4)] transition-all transform hover:-translate-y-1 text-left flex flex-col justify-between border border-emerald-400/40 cursor-pointer h-full"
+                  >
+                    <div>
+                      <div className="w-7 h-7 rounded-lg bg-white/20 flex items-center justify-center mb-2">
+                        <Store className="w-4 h-4 text-white" />
+                      </div>
+                      <span className="text-[10px] font-black tracking-widest uppercase opacity-80 block">Artisans</span>
+                      <span className="text-base font-black leading-tight block">HubTenant</span>
+                      <p className="text-xs text-white font-normal mt-1 leading-snug">
+                        Independent youth businesses selling as tenants in Jotra&apos;s digital storefront.
+                      </p>
                     </div>
-                    <span className="text-[10px] font-black tracking-widest uppercase opacity-80 block">Artisans</span>
-                    <span className="text-base font-black leading-tight block">HubTenant</span>
-                    <p className="text-xs text-white font-normal mt-1 leading-snug">
-                      Independent youth businesses selling as tenants in Jotra&apos;s digital storefront.
-                    </p>
-                  </div>
-                </button>
+                  </button>
+                  <p className="text-[11px] text-neutral-500 leading-snug text-left mt-1.5 px-1">
+                    Tenants are young entrepreneurs who sell through Jotra Interior&apos;s digital storefront. Tap to see their spaces.
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -730,12 +836,21 @@ export default function App() {
               aria-label={`About ${BUSINESS_NAME}`}
               className="bg-white border border-neutral-200 rounded-3xl p-6 md:p-8 max-w-4xl mx-auto text-left shadow-sm space-y-3"
             >
-              <h2 className="text-xl font-black text-neutral-900">About {BUSINESS_NAME}</h2>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={JOTRA_LOGO_PATH}
+                  alt="Jotra Interior logo"
+                  width={36}
+                  height={36}
+                  className="w-9 h-9 object-contain bg-white mix-blend-multiply flex-shrink-0"
+                />
+                <h2 className="text-xl font-black text-neutral-900">About {BUSINESS_NAME}</h2>
+              </div>
               <p className="text-sm sm:text-base text-neutral-700 leading-relaxed">
                 {BUSINESS_DESCRIPTION}
               </p>
               <p className="text-sm text-neutral-600 leading-relaxed">
-                Visit our Airport Road showroom in Warri for imported building materials, security doors, Turkish furniture, PVC ceilings, roofing sheets and stainless handrails.
+                {BUSINESS_ABOUT_PARAGRAPH_2}
               </p>
             </section>
 
@@ -762,50 +877,16 @@ export default function App() {
               ))}
             </section>
 
-            {/* STAFF ACCESS & CHANNELS CARD SECTION */}
-            <div className="pt-12 border-t border-neutral-200 mt-12 grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto text-left">
-              {/* Staff Access Card */}
-              <div className="bg-white border border-neutral-200 rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+            {/* JOTRA CHANNELS CARD SECTION (Staff Access moved to bottom of Hub screen) */}
+            <div className="pt-12 border-t border-neutral-200 mt-12 max-w-4xl mx-auto text-left">
+              <div className="bg-white border border-neutral-200 rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-sm space-y-5">
                 <div>
-                  <p className="text-xs font-black text-neutral-400 uppercase tracking-widest mb-2">Staff Access</p>
-                  <p className="text-sm text-neutral-500 mb-6">
-                    Authorized staff can manage showroom products, log task reports, upload gallery visuals, and monitor warehouse inventories.
+                  <h2 className="text-sm font-black text-neutral-900 uppercase tracking-widest mb-2">Jotra Channels</h2>
+                  <p className="text-sm text-neutral-600 leading-relaxed">
+                    Connect directly with {BUSINESS_NAME} representatives. Get custom design consults, request active catalogues and ask enquiries.
                   </p>
                 </div>
-                {isStaffLoggedIn && adminSession ? (
-                  <div className="flex flex-col gap-2">
-                    <button
-                      onClick={() => setView('portal')}
-                      className="w-full py-3.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2"
-                    >
-                      Open {adminSession.role === 'master' ? 'Master Hub' : 'Manager Hub'}
-                    </button>
-                    <button
-                      onClick={handleLogout}
-                      className="w-full py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold rounded-xl text-xs flex items-center justify-center gap-2 border border-neutral-300"
-                    >
-                      <LogOut className="w-3.5 h-3.5" /> Logout ({adminSession.name})
-                    </button>
-                  </div>
-                ) : (
-                  <button 
-                    onClick={() => openLoginModal('portal')}
-                    className="w-full py-3.5 bg-neutral-900 hover:bg-neutral-800 text-white font-black rounded-xl text-xs tracking-wider transition-all border border-neutral-800 flex items-center justify-center gap-2"
-                  >
-                    <Lock className="w-3.5 h-3.5" /> STAFF ACCESS
-                  </button>
-                )}
-              </div>
-
-              {/* Jotra Channels Card */}
-              <div className="bg-white border border-neutral-200 rounded-3xl p-6 flex flex-col justify-between shadow-sm">
-                <div>
-                  <p className="text-xs font-black text-neutral-400 uppercase tracking-widest mb-2">Jotra Channels</p>
-                  <p className="text-sm text-neutral-500 mb-6">
-                    Connect directly with {BUSINESS_NAME} representatives. Get custom design consults, request active catalogs, and ask inquiries.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className={`grid grid-cols-1 sm:grid-cols-2 ${TIKTOK_URL ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-3`}>
                   <a 
                     href={homeWhatsAppUrl} 
                     target="_blank" 
@@ -817,29 +898,65 @@ export default function App() {
                         action: 'whatsapp',
                       })
                     }
-                    className="py-3 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
+                    className="min-h-[44px] py-3 px-4 bg-[#25D366] hover:bg-[#1fb85a] text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
                   >
-                    💬 WHATSAPP
+                    <WhatsAppBrandIcon className="w-4 h-4 flex-shrink-0" />
+                    <span>WhatsApp</span>
                   </a>
                   <a 
-                    href="https://facebook.com/jotrainteriors" 
+                    href={FACEBOOK_URL} 
                     target="_blank" 
                     rel="noopener noreferrer"
                     referrerPolicy="no-referrer" 
-                    className="py-3 bg-neutral-900 hover:bg-neutral-800 text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
+                    className="min-h-[44px] py-3 px-4 bg-[#1877F2] hover:bg-[#166fe5] text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
                   >
-                    FACEBOOK
+                    <span className="font-black text-base leading-none" aria-hidden="true">f</span>
+                    <span>Facebook</span>
                   </a>
+                  <a 
+                    href={INSTAGRAM_URL} 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    referrerPolicy="no-referrer" 
+                    className="min-h-[44px] py-3 px-4 bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF] hover:opacity-95 text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
+                  >
+                    <InstagramBrandIcon className="w-4 h-4 flex-shrink-0" />
+                    <span>Instagram</span>
+                  </a>
+                  {TIKTOK_URL && (
+                    <a 
+                      href={TIKTOK_URL} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      referrerPolicy="no-referrer" 
+                      className="min-h-[44px] py-3 px-4 bg-black hover:bg-neutral-900 text-white font-black rounded-xl text-xs tracking-wider transition-all flex items-center justify-center gap-2 text-center shadow-md"
+                    >
+                      <TikTokBrandIcon className="w-4 h-4 flex-shrink-0" />
+                      <span>TikTok</span>
+                    </a>
+                  )}
+                  {WEBSITE_URLS.map((site) => (
+                    <a
+                      key={site.href}
+                      href={site.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] py-3 px-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black rounded-xl text-[11px] tracking-tight transition-all flex items-center justify-center gap-1.5 text-center shadow-md whitespace-nowrap"
+                    >
+                      <Globe className="w-4 h-4 text-white flex-shrink-0" />
+                      <span>{site.label}</span>
+                    </a>
+                  ))}
                 </div>
               </div>
             </div>
           </div>
         </main>
 
-        <footer className="bg-white border-t border-neutral-200 py-8 px-6 pb-20 text-center text-sm text-neutral-600 space-y-1.5">
+        <footer className="bg-white border-t border-neutral-200 py-8 px-6 pb-24 text-center text-sm text-neutral-600 space-y-1.5">
           <p className="font-black text-neutral-900">{BUSINESS_NAME}</p>
           <p className="text-xs font-bold text-neutral-700">{BUSINESS_TAGLINE}</p>
-          <p className="text-xs text-neutral-500">Airport Road, Warri · Serving Warri, Effurun and Uvwie, Delta State</p>
+          <p className="text-xs text-neutral-500">Airport Road, Effurun &amp; DSC Express Road, Udu · Serving Warri, Effurun (Uvwie), Udu and environs</p>
           <p className="text-[11px] text-neutral-500 pt-1">{ALSO_SEARCHED_TEXT}</p>
         </footer>
 
@@ -892,7 +1009,7 @@ export default function App() {
                   isTenantPage ? 'text-[#6B0F1A]' : 'text-amber-500 tracking-widest'
                 }`}
               >
-                {isTenantPage ? BUSINESS_NAME : '🌀 JOTRA INTERIOR HUB'}
+                {isTenantPage ? BUSINESS_NAME : <><span className="text-sky-400">🌀</span> JOTRA INTERIOR HUB</>}
               </span>
             </button>
             {!isTenantPage && (
@@ -989,9 +1106,21 @@ export default function App() {
         {view === 'warehouse' && <WarehouseDashboard />}
         {view === 'display' && <DisplayFloor />}
         {view === 'photos' && <PhotoGallery staffName={adminSession?.name} />}
+        {view === 'refurbished' && (
+          <RefurbishedGoods
+            whatsappNumber={jotraWhatsappNumber}
+            referralCode={activeReferralCode}
+          />
+        )}
+        {view === 'contact-staff' && (
+          <ContactStaff
+            whatsappNumber={jotraWhatsappNumber}
+            referralCode={activeReferralCode}
+          />
+        )}
         
         {/* Placeholder for other unimplemented modules */}
-        {!['portal', 'hubally', 'hubtenant', 'repair', 'staff', 'goods', 'warehouse', 'display', 'photos'].includes(view) && (
+        {!['portal', 'hubally', 'hubtenant', 'repair', 'staff', 'goods', 'warehouse', 'display', 'photos', 'refurbished', 'contact-staff'].includes(view) && (
           <div className="text-center py-32 max-w-md mx-auto">
             <div className="bg-neutral-900/50 backdrop-blur border border-amber-500/20 rounded-3xl p-8 shadow-2xl">
               <div className="w-16 h-16 bg-neutral-800 rounded-full flex items-center justify-center mx-auto mb-4">

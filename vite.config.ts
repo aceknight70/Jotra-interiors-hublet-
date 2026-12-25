@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-const CATEGORY_PATHS = ['/doors', '/turkish-furniture', '/ceilings-and-decor'];
+const CATEGORY_PATHS = ['/storefront', '/doors', '/turkish-furniture', '/ceilings-and-decor'];
 
 function categoryRewriteMiddleware() {
   return {
@@ -40,6 +40,7 @@ export default defineConfig(() => {
       rollupOptions: {
         input: {
           main: path.resolve(__dirname, 'index.html'),
+          storefront: path.resolve(__dirname, 'storefront/index.html'),
           doors: path.resolve(__dirname, 'doors/index.html'),
           'turkish-furniture': path.resolve(__dirname, 'turkish-furniture/index.html'),
           'ceilings-and-decor': path.resolve(__dirname, 'ceilings-and-decor/index.html'),

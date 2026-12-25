@@ -27,3 +27,147 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #404040; 
 }
+
+/* Light CSS-only entrance & home animations (opacity + transform only) */
+@keyframes jotraFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jotraSoftGlow {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.03);
+  }
+}
+
+.jotra-fade-in {
+  animation: jotraFadeUp 0.7s ease-out both;
+}
+
+.jotra-fade-in-delay {
+  animation: jotraFadeUp 0.85s ease-out 0.12s both;
+}
+
+.jotra-soft-glow {
+  animation: jotraSoftGlow 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jotra-fade-in,
+  .jotra-fade-in-delay,
+  .jotra-soft-glow {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* CSS-only seamless pill ticker (40s loop, transform only) */
+@keyframes jotraTickerScroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.jotra-ticker-viewport {
+  width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+}
+
+.jotra-ticker-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  animation: jotraTickerScroll 40s linear infinite;
+  will-change: transform;
+}
+
+.jotra-ticker-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.jotra-ticker-viewport:hover .jotra-ticker-track,
+.jotra-ticker-viewport:active .jotra-ticker-track,
+.jotra-ticker-viewport:focus-within .jotra-ticker-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jotra-ticker-viewport {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .jotra-ticker-track {
+    animation: none !important;
+    transform: none !important;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .jotra-ticker-group {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-right: 0;
+  }
+
+  .jotra-ticker-duplicate {
+    display: none;
+  }
+}
+
+/* Gentle CSS-only glow for the ENTER DIGITAL STOREFRONT button */
+@keyframes jotraCtaGlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.03);
+  }
+}
+
+.jotra-cta-glow {
+  position: relative;
+}
+
+.jotra-cta-glow::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 1.15rem;
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.72) 0%, rgba(201, 168, 76, 0.35) 55%, rgba(185, 28, 28, 0) 78%);
+  filter: blur(8px);
+  z-index: -1;
+  pointer-events: none;
+  animation: jotraCtaGlow 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jotra-cta-glow::before {
+    animation: none !important;
+    opacity: 0.5;
+    transform: none !important;
+  }
+}

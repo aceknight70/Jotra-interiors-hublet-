@@ -106,6 +106,7 @@ async function syncBusinessPhoneIntoHtmlFiles(phoneConfig) {
   if (!phoneConfig) return;
   const targets = [
     path.join(DIST_DIR, 'index.html'),
+    path.join(DIST_DIR, 'storefront', 'index.html'),
     ...CATEGORIES.map((c) => c.file),
   ];
 
@@ -140,7 +141,7 @@ async function main() {
   ) {
     console.log(
       '[prerender] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY not set at build time. ' +
-        'Keeping static pre-rendered HTML shells for /, /doors, /turkish-furniture, and /ceilings-and-decor.'
+        'Keeping static pre-rendered HTML shells for /, /storefront, /doors, /turkish-furniture, and /ceilings-and-decor.'
     );
     return;
   }

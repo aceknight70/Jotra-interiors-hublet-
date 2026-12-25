@@ -63,7 +63,7 @@ export const getTenantShareableLink = (code: string) => {
   return `${base}/?tenant=${encodeURIComponent(code || '')}`;
 };
 
-const JOTRA_LOGO_SRC = '/assets/aistudio/Screenshot_20261225_122117_ChatGPT_6e564358.jpg';
+const JOTRA_LOGO_SRC = '/jotra-logo.jpg';
 
 export default function HubTenant({ 
   onBack, 
@@ -917,17 +917,17 @@ export default function HubTenant({
 
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => handleConfirmTenant(false)}
-                className="py-3 px-4 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 font-bold text-xs rounded-xl transition-colors"
-              >
-                No, Go Back
-              </button>
-              <button
                 onClick={() => handleConfirmTenant(true)}
                 className="py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
                 Yes, Enter Space
+              </button>
+              <button
+                onClick={() => handleConfirmTenant(false)}
+                className="py-3 px-4 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 font-bold text-xs rounded-xl transition-colors"
+              >
+                No, Go Back
               </button>
             </div>
           </div>
@@ -1187,7 +1187,7 @@ export default function HubTenant({
 
                         <div className="pt-5 mt-4 border-t border-neutral-200 flex items-center justify-between">
                           <span className="text-xs text-[#6B0F1A] font-black flex items-center gap-1.5">
-                            Enter Mini-Storefront →
+                            Enter {tenant.tenant_name} Storefront →
                           </span>
                           {photosCount > 0 && (
                             <span className="text-[11px] font-bold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded-md border border-neutral-200">
