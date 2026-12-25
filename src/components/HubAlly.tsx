@@ -6,13 +6,15 @@ import {
 } from 'lucide-react';
 import { 
   JotraAlly, fetchActiveAllies, fetchAllAllies, saveAlly, 
-  deleteAlly, uploadTenantPhoto, logAllyReferral,
-  getAllyByCode, getManagerPinHash, setManagerPin, hashPin
+  deleteAlly, uploadTenantPhoto, logAllyReferral, getAllyByCode
 } from '../hubServices';
+import { AdminSession } from '../jotraSecurity';
 
 interface HubAllyProps {
   onBack?: () => void;
   isStaffLoggedIn?: boolean;
+  adminSession?: AdminSession | null;
+  onRequestLogin?: () => void;
   highlightCode?: string | null;
   onSelectTenant?: () => void;
   onGoToShowroom?: () => void;
@@ -37,7 +39,9 @@ export const getAllyShareableLink = (code: string) => {
 
 export default function HubAlly({ 
   onBack, 
-  isStaffLoggedIn, 
+  isStaffLoggedIn,
+  adminSession,
+  onRequestLogin,
   highlightCode,
   onGoToShowroom,
   isManagerAuthenticated,
@@ -58,24 +62,9 @@ export default function HubAlly({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Manager PIN Modal State
-  const [showManagerPinModal, setShowManagerPinModal] = useState(false);
-  const [managerPinInput, setManagerPinInput] = useState('');
-  const [managerPinError, setManagerPinError] = useState('');
-  const [managerPinAttempts, setManagerPinAttempts] = useState(0);
-  const [managerLockoutUntil, setManagerLockoutUntil] = useState<number | null>(null);
-  const [managerRemainingLockoutSecs, setManagerRemainingLockoutSecs] = useState(0);
-  const [storedManagerPinHash, setStoredManagerPinHash] = useState<string | null | undefined>(undefined);
-  const [checkingManagerPin, setCheckingManagerPin] = useState(false);
-
-  // Master Set / Change Manager PIN Modal State
-  const [showMasterChangePinModal, setShowMasterChangePinModal] = useState(false);
-  const [masterPinInput, setMasterPinInput] = useState('');
-  const [newManagerPinInput, setNewManagerPinInput] = useState('');
-  const [confirmNewManagerPinInput, setConfirmNewManagerPinInput] = useState('');
-  const [masterPinError, setMasterPinError] = useState('');
-  const [masterPinSuccess, setMasterPinSuccess] = useState('');
-  const [isSavingManagerPin, setIsSavingManagerPin] = useState(false);
+  const isAuthorizedAdmin = Boolean(
+    adminSession && (adminSession.role === 'master' || adminSession.role === 'manager')
+  ) || Boolean(isStaffLoggedIn && isManagerAuthenticated);
 
   const loadData = async () => {
     setLoading(true);
@@ -111,42 +100,13 @@ export default function HubAlly({
     loadData();
   }, [isManagerMode]);
 
-  // Handle countdown for Manager Lockout
-  useEffect(() => {
-    if (!managerLockoutUntil) return;
-    const interval = setInterval(() => {
-      const diff = Math.ceil((managerLockoutUntil - Date.now()) / 1000);
-      if (diff <= 0) {
-        setManagerLockoutUntil(null);
-        setManagerPinAttempts(0);
-        setManagerPinError('');
-      } else {
-        setManagerRemainingLockoutSecs(diff);
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [managerLockoutUntil]);
-
-  // Fetch current Manager PIN configuration when Manager PIN modal opens
-  useEffect(() => {
-    if (showManagerPinModal) {
-      setCheckingManagerPin(true);
-      getManagerPinHash().then(hash => {
-        setStoredManagerPinHash(hash);
-        setCheckingManagerPin(false);
-      });
-    }
-  }, [showManagerPinModal]);
-
   const handleOpenManagerModeClick = async () => {
-    if (isManagerAuthenticated) {
+    if (isAuthorizedAdmin) {
       setIsManagerMode(true);
       const fullData = await fetchAllAllies();
       setManagerAllies(fullData);
-    } else {
-      setManagerPinInput('');
-      setManagerPinError('');
-      setShowManagerPinModal(true);
+    } else if (onRequestLogin) {
+      onRequestLogin();
     }
   };
 
@@ -154,89 +114,6 @@ export default function HubAlly({
     setIsManagerMode(false);
     if (setIsManagerAuthenticated) {
       setIsManagerAuthenticated(false);
-    }
-  };
-
-  const handleManagerPinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (managerLockoutUntil && Date.now() < managerLockoutUntil) {
-      setManagerPinError(`Manager Hub locked. Please wait ${managerRemainingLockoutSecs}s.`);
-      return;
-    }
-
-    if (!storedManagerPinHash) {
-      setManagerPinError('Master must set the Manager PIN first.');
-      return;
-    }
-
-    if (!managerPinInput.trim()) {
-      setManagerPinError('Please enter the Manager PIN.');
-      return;
-    }
-
-    const inputHash = await hashPin(managerPinInput.trim());
-    if (inputHash === storedManagerPinHash) {
-      if (setIsManagerAuthenticated) {
-        setIsManagerAuthenticated(true);
-      }
-      setShowManagerPinModal(false);
-      setIsManagerMode(true);
-      setManagerPinInput('');
-      setManagerPinError('');
-      setManagerPinAttempts(0);
-      const fullData = await fetchAllAllies();
-      setManagerAllies(fullData);
-    } else {
-      const next = managerPinAttempts + 1;
-      setManagerPinAttempts(next);
-      if (next >= 5) {
-        const lockUntil = Date.now() + 5 * 60 * 1000;
-        setManagerLockoutUntil(lockUntil);
-        setManagerRemainingLockoutSecs(300);
-        setManagerPinError('5 incorrect attempts. Manager Hub locked for 5 minutes.');
-      } else {
-        setManagerPinError(`Incorrect Manager PIN. ${5 - next} attempt(s) remaining.`);
-      }
-    }
-  };
-
-  const handleMasterChangePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMasterPinError('');
-    setMasterPinSuccess('');
-
-    if (!isStaffLoggedIn && masterPinInput.trim() !== '0000') {
-      setMasterPinError('Incorrect Master PIN.');
-      return;
-    }
-
-    if (!newManagerPinInput.trim() || newManagerPinInput.trim().length < 4) {
-      setMasterPinError('Manager PIN must be at least 4 digits.');
-      return;
-    }
-
-    if (newManagerPinInput.trim() !== confirmNewManagerPinInput.trim()) {
-      setMasterPinError('New PINs do not match.');
-      return;
-    }
-
-    setIsSavingManagerPin(true);
-    try {
-      await setManagerPin(newManagerPinInput.trim());
-      const newHash = await hashPin(newManagerPinInput.trim());
-      setStoredManagerPinHash(newHash);
-      setMasterPinSuccess('Manager PIN updated successfully! It is now active.');
-      setMasterPinInput('');
-      setNewManagerPinInput('');
-      setConfirmNewManagerPinInput('');
-      setTimeout(() => {
-        setShowMasterChangePinModal(false);
-        setMasterPinSuccess('');
-      }, 1500);
-    } catch (err: any) {
-      setMasterPinError('Failed to save Manager PIN: ' + err.message);
-    } finally {
-      setIsSavingManagerPin(false);
     }
   };
 
@@ -359,14 +236,14 @@ export default function HubAlly({
                 ← Customer View
               </button>
             </>
-          ) : (
+          ) : isAuthorizedAdmin ? (
             <button
               onClick={handleOpenManagerModeClick}
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-black rounded-xl transition-all shadow-md shadow-blue-600/20 flex items-center gap-2"
             >
-              <ShieldCheck className="w-3.5 h-3.5" /> Manager Hub
+              <ShieldCheck className="w-3.5 h-3.5" /> {adminSession?.role === 'master' ? 'Master Hub' : 'Manager Hub'}
             </button>
-          )}
+          ) : null}
           <button
             onClick={loadData}
             className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl transition-colors"
@@ -385,7 +262,7 @@ export default function HubAlly({
           </div>
           <h3 className="text-xl font-black text-white">This space was not found</h3>
           <p className="text-xs text-neutral-400 leading-relaxed">
-            The business partner link you opened (<span className="text-amber-400 font-mono font-bold">{allyNotFound}</span>) does not match any active ally on Jotra Interiors.
+            The business partner link you opened (<span className="text-amber-400 font-mono font-bold">{allyNotFound}</span>) does not match any active ally on Jotra Interior.
           </p>
           <div className="pt-2 space-y-2.5">
             <button
@@ -395,7 +272,7 @@ export default function HubAlly({
               }}
               className="w-full py-3 px-4 bg-white hover:bg-neutral-100 text-neutral-950 font-black text-xs rounded-xl shadow-lg transition-all"
             >
-              Go to Jotra Interiors Showroom →
+              Go to Jotra Interior Showroom →
             </button>
             <button
               onClick={() => setAllyNotFound(null)}
@@ -998,7 +875,7 @@ export default function HubAlly({
               </button>
 
               <a
-                href={`https://wa.me/?text=${encodeURIComponent(`Hello, here is your space on Jotra Interiors: ${getAllyShareableLink(linkModalAlly.referral_code || '')}`)}`}
+                href={`https://wa.me/?text=${encodeURIComponent(`Hello, here is your space on Jotra Interior: ${getAllyShareableLink(linkModalAlly.referral_code || '')}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-1.5 text-center"
@@ -1010,228 +887,6 @@ export default function HubAlly({
         </div>
       )}
 
-      {/* MANAGER HUB PIN ENTRY MODAL */}
-      {showManagerPinModal && (
-        <div 
-          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => setShowManagerPinModal(false)}
-        >
-          <div 
-            className="bg-neutral-900 border border-blue-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl relative animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowManagerPinModal(false)}
-              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold transition-colors"
-              title="Close"
-            >
-              ✕
-            </button>
-
-            <div className="w-14 h-14 rounded-2xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center mx-auto mb-3 shadow-lg">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-black text-white">Manager Hub</h3>
-            <p className="text-xs text-neutral-400 mt-1 mb-5">
-              Enter your private Manager PIN to unlock management controls and ally partner settings.
-            </p>
-
-            {checkingManagerPin ? (
-              <div className="py-8 text-neutral-400 text-xs font-bold animate-pulse">
-                Verifying security configuration...
-              </div>
-            ) : storedManagerPinHash === null ? (
-              <div className="space-y-4">
-                <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-2xl text-xs font-bold leading-relaxed">
-                  Master must set the Manager PIN first.
-                </div>
-                <p className="text-[11px] text-neutral-400">
-                  No Manager PIN has been configured yet. The Master Administrator must configure the initial PIN.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowManagerPinModal(false);
-                    setMasterPinError('');
-                    setMasterPinSuccess('');
-                    setMasterPinInput('');
-                    setNewManagerPinInput('');
-                    setConfirmNewManagerPinInput('');
-                    setShowMasterChangePinModal(true);
-                  }}
-                  className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-1.5"
-                >
-                  <KeyRound className="w-4 h-4" /> Master: Set Manager PIN
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleManagerPinSubmit} className="space-y-4">
-                {managerLockoutUntil && Date.now() < managerLockoutUntil ? (
-                  <div className="p-3 bg-red-500/20 border border-red-500/40 text-red-400 rounded-xl text-xs font-bold">
-                    Manager Hub locked for safety ({managerRemainingLockoutSecs}s remaining).
-                  </div>
-                ) : (
-                  <>
-                    <input 
-                      type="password"
-                      maxLength={10}
-                      autoFocus
-                      required
-                      value={managerPinInput}
-                      onChange={e => {
-                        setManagerPinInput(e.target.value);
-                        setManagerPinError('');
-                      }}
-                      placeholder="••••"
-                      className="w-40 mx-auto bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-3 text-center text-2xl tracking-[0.4em] font-mono text-white focus:outline-none focus:border-blue-500 shadow-inner"
-                    />
-
-                    {managerPinError && (
-                      <div className="p-2.5 bg-red-500/15 border border-red-500/30 text-red-400 rounded-xl text-xs font-bold">
-                        {managerPinError}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-lg shadow-blue-600/20 transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Lock className="w-4 h-4" /> Unlock Manager Hub
-                    </button>
-                  </>
-                )}
-
-                <div className="pt-2 border-t border-neutral-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowManagerPinModal(false);
-                      setMasterPinError('');
-                      setMasterPinSuccess('');
-                      setMasterPinInput('');
-                      setNewManagerPinInput('');
-                      setConfirmNewManagerPinInput('');
-                      setShowMasterChangePinModal(true);
-                    }}
-                    className="text-[11px] font-bold text-neutral-400 hover:text-amber-400 transition-colors flex items-center justify-center gap-1 mx-auto"
-                  >
-                    <KeyRound className="w-3 h-3" /> Master: Change Manager PIN
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MASTER SET / CHANGE MANAGER PIN MODAL */}
-      {showMasterChangePinModal && (
-        <div 
-          className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => setShowMasterChangePinModal(false)}
-        >
-          <div 
-            className="bg-neutral-900 border border-amber-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl relative animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowMasterChangePinModal(false)}
-              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold transition-colors"
-              title="Close"
-            >
-              ✕
-            </button>
-
-            <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mx-auto mb-3 shadow-lg">
-              <KeyRound className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-black text-white">Master PIN Control</h3>
-            <p className="text-xs text-neutral-400 mt-1 mb-5">
-              Set or update the Manager PIN. The PIN is stored hashed (SHA-256) and cannot be viewed in plain text.
-            </p>
-
-            <form onSubmit={handleMasterChangePinSubmit} className="space-y-3.5 text-left">
-              {!isStaffLoggedIn && (
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                    Master PIN *
-                  </label>
-                  <input 
-                    type="password"
-                    maxLength={10}
-                    required
-                    value={masterPinInput}
-                    onChange={e => setMasterPinInput(e.target.value)}
-                    placeholder="Enter Master PIN"
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                  New Manager PIN (min 4 digits) *
-                </label>
-                <input 
-                  type="password"
-                  maxLength={10}
-                  required
-                  value={newManagerPinInput}
-                  onChange={e => setNewManagerPinInput(e.target.value)}
-                  placeholder="e.g. 5829"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                  Confirm New Manager PIN *
-                </label>
-                <input 
-                  type="password"
-                  maxLength={10}
-                  required
-                  value={confirmNewManagerPinInput}
-                  onChange={e => setConfirmNewManagerPinInput(e.target.value)}
-                  placeholder="Confirm PIN"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                />
-              </div>
-
-              {masterPinError && (
-                <div className="p-2.5 bg-red-500/15 border border-red-500/30 text-red-400 rounded-xl text-xs font-bold text-center">
-                  {masterPinError}
-                </div>
-              )}
-
-              {masterPinSuccess && (
-                <div className="p-2.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 rounded-xl text-xs font-bold text-center">
-                  {masterPinSuccess}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowMasterChangePinModal(false)}
-                  className="py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold text-xs rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingManagerPin}
-                  className="py-2.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
-                >
-                  {isSavingManagerPin ? 'Saving...' : 'Save PIN'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

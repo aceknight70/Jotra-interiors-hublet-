@@ -1,6 +1,11 @@
 export const SITE_URL = 'https://jotra-interiors.hublet.cc';
-export const BUSINESS_NAME = 'Jotra Interiors';
-// Single setting for Jotra Interiors' own business number.
+export const BUSINESS_NAME = 'Jotra Interior';
+export const BUSINESS_TAGLINE =
+  'King of Doors, Imported Builders and Imported Turkish Furniture';
+export const BUSINESS_DESCRIPTION =
+  'Jotra Interior is the King of Doors, Imported Builders and Imported Turkish Furniture on Airport Road, Warri. We sell high quality security doors in almost every type, including Israeli, Turkish, Chinese and aluminium doors. We also sell luxury Turkish furniture, PVC ceilings, roofing sheets and stainless handrails for homes and offices. Serving Warri, Effurun and Uvwie.';
+export const ALSO_SEARCHED_TEXT = 'Also searched as Jotra Interiors.';
+// Single setting for Jotra Interior's own business number.
 // Never place any tenant's (e.g. RueRack / Shedrack's) number here.
 export const BUSINESS_PHONE_DISPLAY = '+234 806 678 8360';
 const BUSINESS_PHONE_DIGITS = BUSINESS_PHONE_DISPLAY.replace(/[^0-9]/g, '');
@@ -22,9 +27,8 @@ export interface SeoCategoryPage {
 }
 
 export const HOME_SEO = {
-  title: 'King of Doors & Turkish Furniture | Jotra Interiors Warri',
-  description:
-    'Imported Turkish, Israeli, Western and Chinese doors, Turkish furniture, PVC ceilings and décor. Jotra Interiors serves Warri, Effurun and Udu, Delta State.',
+  title: 'Jotra Interior | King of Doors, Imported Builders and Turkish Furniture, Warri',
+  description: BUSINESS_DESCRIPTION,
   path: '/',
 };
 
@@ -34,12 +38,12 @@ export const CATEGORY_PAGES: SeoCategoryPage[] = [
     path: '/doors',
     viewKey: 'category-doors',
     navLabel: 'Doors',
-    title: 'Imported & Security Doors | Jotra Interiors Warri',
+    title: 'Imported & Security Doors | Jotra Interior Warri',
     description:
-      'Imported Turkish, Israeli, Western and Chinese doors and security doors. Jotra Interiors serves Warri, Effurun and Udu, Delta State.',
+      'High quality Israeli, Turkish, Chinese and aluminium security doors for homes and offices. Jotra Interior on Airport Road serves Warri, Effurun and Uvwie, Delta State.',
     heading: 'Doors',
-    intro: 'Imported Turkish, Israeli, Western and Chinese doors, security doors.',
-    itemsSummary: 'Imported Turkish doors, Israeli doors, Western doors, Chinese doors, and security doors.',
+    intro: 'High quality security doors in almost every type, including Israeli, Turkish, Chinese and aluminium doors.',
+    itemsSummary: 'Imported Turkish doors, Israeli doors, Chinese doors, aluminium doors, and security doors.',
     matchCategories: ['doors'],
   },
   {
@@ -47,12 +51,12 @@ export const CATEGORY_PAGES: SeoCategoryPage[] = [
     path: '/turkish-furniture',
     viewKey: 'category-turkish-furniture',
     navLabel: 'Turkish Furniture',
-    title: 'Turkish Furniture | Jotra Interiors Warri',
+    title: 'Turkish Furniture | Jotra Interior Warri',
     description:
-      'Living room, dining, bedroom and other Turkish furniture. Jotra Interiors serves Warri, Effurun and Udu, Delta State.',
+      'Luxury living room, dining, bedroom and office Turkish furniture. Jotra Interior on Airport Road serves Warri, Effurun and Uvwie, Delta State.',
     heading: 'Turkish Furniture',
-    intro: 'Living room, dining, bedroom and other Turkish furniture.',
-    itemsSummary: 'Living room, dining, bedroom and other Turkish furniture.',
+    intro: 'Luxury Turkish furniture for homes and offices: living room, dining, bedroom and more.',
+    itemsSummary: 'Living room, dining, bedroom and other luxury Turkish furniture.',
     matchCategories: ['furniture'],
   },
   {
@@ -60,12 +64,12 @@ export const CATEGORY_PAGES: SeoCategoryPage[] = [
     path: '/ceilings-and-decor',
     viewKey: 'category-ceilings-and-decor',
     navLabel: 'Ceilings & Décor',
-    title: 'Ceilings, Gates & Décor | Jotra Interiors Warri',
+    title: 'Ceilings, Roofing Sheets & Handrails | Jotra Interior Warri',
     description:
-      'PVC ceilings, vinyl ceilings, gates, chandeliers, wall décor and rugs. Jotra Interiors serves Warri, Effurun and Udu, Delta State.',
+      'PVC ceilings, roofing sheets, stainless handrails, building materials, gates, chandeliers and décor. Jotra Interior on Airport Road serves Warri, Effurun and Uvwie, Delta State.',
     heading: 'Ceilings and Décor',
-    intro: 'PVC ceilings, vinyl ceilings, gates, chandeliers, wall décor, rugs.',
-    itemsSummary: 'PVC ceilings, vinyl ceilings, gates, chandeliers, wall décor and rugs.',
+    intro: 'PVC ceilings, roofing sheets, stainless handrails, building materials, vinyl ceilings, gates, chandeliers, wall décor and rugs.',
+    itemsSummary: 'PVC ceilings, roofing sheets, stainless handrails, building materials, vinyl ceilings, gates, chandeliers, wall décor and rugs.',
     matchCategories: [
       'ceilings',
       'gates',
@@ -102,8 +106,16 @@ export const LOCAL_BUSINESS_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'LocalBusiness',
   name: BUSINESS_NAME,
+  description: BUSINESS_DESCRIPTION,
   url: SITE_URL,
   telephone: BUSINESS_PHONE,
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Airport Road',
+    addressLocality: 'Warri',
+    addressRegion: 'Delta State',
+    addressCountry: 'NG',
+  },
 };
 
 export function applyDocumentSeo(title: string, description: string, path: string): void {

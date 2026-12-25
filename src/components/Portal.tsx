@@ -32,7 +32,7 @@ export default function Portal({
     <div>
       <div className="text-center pb-12">
         <div className="text-5xl drop-shadow-[0_0_40px_rgba(201,168,76,0.3)] mb-4">🌀</div>
-        <h2 className="text-amber-500 font-black text-2xl tracking-[4px]">JOTRA ORB</h2>
+        <h2 className="text-amber-500 font-black text-2xl tracking-[4px]">JOTRA INTERIOR HUB</h2>
         <p className="text-neutral-400 text-sm mt-2">AI Studio · Browse · Explore</p>
         {isStaffLoggedIn && staffUser && (
           <p className="text-emerald-500 text-xs mt-2 font-bold">✅ Logged in as {staffUser.name}</p>
@@ -95,7 +95,7 @@ export default function Portal({
         );
       })}
       </div>
-      <p className="text-center text-white/10 text-[10px] mt-12 tracking-widest font-bold">JOTRA INTERIORS · AI STUDIO</p>
+      <p className="text-center text-white/10 text-[10px] mt-12 tracking-widest font-bold">JOTRA INTERIOR · AI STUDIO</p>
     </div>
   );
 }

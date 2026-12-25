@@ -78,71 +78,26 @@
     </div>
   </div>
 
-  <!-- MANAGER PIN ENTRY MODAL -->
+  <!-- STAFF LOGIN MODAL -->
   <div id="manager-pin-modal" class="hidden fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-neutral-900 border border-emerald-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl relative">
       <button onclick="closeManagerPinModal()" class="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold">✕</button>
       <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto mb-3 text-xl">🛡️</div>
-      <h3 class="text-xl font-black text-white">Manager Hub</h3>
-      <p class="text-xs text-neutral-400 mt-1 mb-4">Enter private Manager PIN to unlock management controls, tenant directory and commissions.</p>
-      
-      <div id="manager-pin-content">
-        <div id="manager-pin-not-set" class="hidden space-y-3">
-          <div class="p-3 bg-amber-500/15 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-bold">
-            Master must set the Manager PIN first.
-          </div>
-          <button onclick="openMasterChangePinModal()" class="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow">
-            🔑 Master: Set Manager PIN
-          </button>
-        </div>
-
-        <form id="manager-pin-form" onsubmit="handleManagerPinSubmit(event)" class="space-y-3">
-          <div id="manager-lockout-alert" class="hidden p-2.5 bg-red-500/20 border border-red-500/40 text-red-400 rounded-xl text-xs font-bold"></div>
-          <input id="manager-pin-input" type="password" maxlength="10" placeholder="••••" required class="w-36 mx-auto bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center text-2xl tracking-[0.4em] font-mono text-white focus:outline-none focus:border-emerald-500">
-          <div id="manager-pin-error" class="hidden text-xs text-red-400 font-bold"></div>
-          <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg">
-            🔒 Unlock Manager Hub
-          </button>
-          <div class="pt-2 border-t border-neutral-800">
-            <button type="button" onclick="openMasterChangePinModal()" class="text-[11px] font-bold text-neutral-400 hover:text-amber-400">
-              🔑 Master: Change Manager PIN
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- MASTER CHANGE PIN MODAL -->
-  <div id="master-pin-modal" class="hidden fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-neutral-900 border border-amber-500/40 rounded-3xl max-w-sm w-full p-6 text-left shadow-2xl relative">
-      <button onclick="closeMasterChangePinModal()" class="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold">✕</button>
-      <div class="flex items-center gap-3 mb-4">
-        <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">🔑</div>
+      <h3 class="text-xl font-black text-white">Staff Sign In</h3>
+      <p class="text-xs text-neutral-400 mt-1 mb-4">Enter your ID and PIN to access the Master or Manager Hub.</p>
+      <form id="manager-pin-form" onsubmit="handleManagerPinSubmit(event)" class="space-y-3 text-left">
         <div>
-          <span class="text-[10px] font-black uppercase tracking-widest text-amber-400">Master Control</span>
-          <h3 class="text-base font-black text-white">Set Manager PIN</h3>
-        </div>
-      </div>
-      <form onsubmit="handleMasterPinSubmit(event)" class="space-y-3">
-        <div>
-          <label class="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">Master PIN *</label>
-          <input id="master-auth-pin" type="password" required placeholder="Master PIN (default 0000)" class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest">
+          <label class="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">Staff ID *</label>
+          <input id="manager-id-input" type="text" placeholder="Enter your ID" required class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
         </div>
         <div>
-          <label class="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">New Manager PIN (min 4 digits) *</label>
-          <input id="new-manager-pin" type="password" required placeholder="New Manager PIN" class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest">
+          <label class="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">PIN *</label>
+          <input id="manager-pin-input" type="password" inputmode="numeric" maxlength="12" placeholder="6 to 12 digits" required class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center text-lg tracking-[0.35em] font-mono text-white focus:outline-none focus:border-emerald-500">
         </div>
-        <div>
-          <label class="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">Confirm New PIN *</label>
-          <input id="confirm-manager-pin" type="password" required placeholder="Confirm New PIN" class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest">
-        </div>
-        <div id="master-pin-error" class="hidden text-xs text-red-400 font-bold"></div>
-        <div id="master-pin-success" class="hidden text-xs text-emerald-400 font-bold"></div>
-        <div class="grid grid-cols-2 gap-2 pt-2">
-          <button type="button" onclick="closeMasterChangePinModal()" class="py-2 bg-neutral-800 text-neutral-300 rounded-xl text-xs font-bold">Cancel</button>
-          <button type="submit" class="py-2 bg-amber-500 hover:bg-amber-400 text-neutral-950 rounded-xl text-xs font-black shadow">Save PIN</button>
-        </div>
+        <div id="manager-pin-error" class="hidden text-xs text-red-400 font-bold text-center"></div>
+        <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg">
+          Sign In
+        </button>
       </form>
     </div>
   </div>
@@ -185,13 +140,7 @@
     let activeAlliesList = [];
     let currentModalLink = "";
 
-    // 3. UTILITIES & HASHING (SHA-256)
-    async function hashPin(pin) {
-      const buffer = new TextEncoder().encode(pin.trim());
-      const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-      return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
+    // 3. UTILITIES
     function getBaseUrl() {
       const custom = (PUBLIC_BASE_URL || '').trim();
       const origin = window.location && window.location.origin ? window.location.origin : '';
@@ -207,35 +156,6 @@
     }
 
     // 4. DATABASE HELPERS
-    async function getManagerPinHash() {
-      if (!supabase) return null;
-      try {
-        const { data } = await supabase
-          .from('jotra_master_tenant_notifications')
-          .select('event')
-          .eq('tenant_name', 'SYSTEM_MANAGER_SECURITY')
-          .order('created_at', { ascending: false })
-          .limit(1);
-        if (data && data.length > 0 && data[0].event.startsWith('MANAGER_PIN_HASH:')) {
-          return data[0].event.replace('MANAGER_PIN_HASH:', '').trim();
-        }
-      } catch (err) {
-        console.error(err);
-      }
-      return null;
-    }
-
-    async function setManagerPin(pin) {
-      if (!supabase) return;
-      const hash = await hashPin(pin);
-      await supabase.from('jotra_master_tenant_notifications').insert({
-        tenant_id: null,
-        tenant_name: 'SYSTEM_MANAGER_SECURITY',
-        event: 'MANAGER_PIN_HASH:' + hash,
-        by_role: 'master',
-        seen: true
-      });
-    }
 
     async function fetchTenants() {
       if (!supabase) return [];
@@ -322,7 +242,7 @@
             <div class="flex items-center gap-4 text-xs font-bold">
               <button onclick="navigateTo('hubally')" class="text-blue-400 hover:text-blue-300">🤝 HubAlly</button>
               <button onclick="navigateTo('hubtenant')" class="text-emerald-400 hover:text-emerald-300">🏪 HubTenant</button>
-              <button onclick="navigateTo('portal')" class="text-amber-400">🌀 Enter Orb</button>
+              <button onclick="navigateTo('portal')" class="text-amber-400">🌀 Jotra Interior HUB</button>
             </div>
           </div>
         </header>
@@ -337,7 +257,7 @@
 
           <div class="w-full max-w-md space-y-3 pt-4">
             <button onclick="navigateTo('portal')" class="w-full py-4 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black rounded-2xl shadow-xl transition-all">
-              🌀 ENTER THE ORB
+              🌀 ENTER JOTRA INTERIOR HUB
             </button>
             <div class="grid grid-cols-2 gap-3">
               <button onclick="navigateTo('hubally')" class="p-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-left border border-blue-400/40">
@@ -426,9 +346,7 @@
           <!-- Tenant Header -->
           <div class="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div class="flex items-center gap-4">
-              <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center text-white text-2xl font-black shadow-md">
-                ${tenant.tenant_name.charAt(0)}
-              </div>
+              ${getTenantLogoHtml(tenant, 'w-16 h-16 rounded-2xl text-2xl shadow-md')}
               <div>
                 <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-neutral-800 text-emerald-400 font-bold">${tenant.referral_code}</span>
                 <h2 class="text-2xl font-black text-white mt-1">${tenant.tenant_name}</h2>
@@ -462,6 +380,18 @@
       `;
     }
 
+    function getTenantLogoHtml(tenant, sizeClasses) {
+      const code = String(tenant?.referral_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const name = String(tenant?.tenant_name || '').toLowerCase();
+      if (code.includes('RUERACK') || name.includes('ruerack') || name.includes('rue rack')) {
+        return `<div class="${sizeClasses} overflow-hidden bg-black border border-amber-500/40 flex-shrink-0"><img src="/assets/aistudio/Screenshot_20261224_184849_ChatGPT_f0cb6eb4.jpg" alt="${tenant.tenant_name} logo" class="w-full h-full object-cover" /></div>`;
+      }
+      if (code.includes('EVB') || name.includes('evb')) {
+        return `<div class="${sizeClasses} overflow-hidden bg-white border border-neutral-200 flex-shrink-0"><img src="/assets/aistudio/Screenshot_20261224_182854_ChatGPT_e54eb185.jpg" alt="${tenant.tenant_name} logo" class="w-full h-full object-contain" /></div>`;
+      }
+      return `<div class="${sizeClasses} bg-emerald-600/20 text-emerald-400 flex items-center justify-center font-black flex-shrink-0">${(tenant?.tenant_name || '?').charAt(0)}</div>`;
+    }
+
     async function renderHubTenant() {
       const app = document.getElementById('app');
       const tenants = await fetchTenants();
@@ -486,9 +416,7 @@
             ${tenants.map(t => `
               <div onclick="openTenantSpace(${JSON.stringify(t).replace(/"/g, '&quot;')})" class="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl hover:border-emerald-500/50 cursor-pointer space-y-3">
                 <div class="flex justify-between items-start">
-                  <div class="w-12 h-12 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center font-black text-lg">
-                    ${t.tenant_name.charAt(0)}
-                  </div>
+                  ${getTenantLogoHtml(t, 'w-12 h-12 rounded-xl text-lg')}
                   <span class="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-950 px-2 py-0.5 rounded">${t.referral_code}</span>
                 </div>
                 <div>
@@ -553,7 +481,7 @@
       const app = document.getElementById('app');
       app.innerHTML = `
         <div class="max-w-4xl mx-auto p-6 text-center space-y-6">
-          <h2 class="text-3xl font-black text-amber-500">🌀 JOTRA ORB</h2>
+          <h2 class="text-3xl font-black text-amber-500">🌀 JOTRA INTERIOR HUB</h2>
           <p class="text-neutral-400 text-sm">Central Hub & Navigation Center</p>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-xl mx-auto pt-4">
             <button onclick="navigateTo('client')" class="p-4 bg-neutral-900 border border-neutral-800 rounded-2xl text-xs font-bold text-neutral-300">🛋️ Showroom</button>
@@ -586,16 +514,11 @@
       }
     }
 
-    // 8. MANAGER PIN HANDLERS
-    async function openManagerPinModal() {
-      const hash = await getManagerPinHash();
-      if (!hash) {
-        document.getElementById('manager-pin-not-set').classList.remove('hidden');
-        document.getElementById('manager-pin-form').classList.add('hidden');
-      } else {
-        document.getElementById('manager-pin-not-set').classList.add('hidden');
-        document.getElementById('manager-pin-form').classList.remove('hidden');
-      }
+    // 8. STAFF LOGIN HANDLERS (SERVER-SIDE RPC)
+    function openManagerPinModal() {
+      document.getElementById('manager-pin-error').classList.add('hidden');
+      document.getElementById('manager-id-input').value = '';
+      document.getElementById('manager-pin-input').value = '';
       document.getElementById('manager-pin-modal').classList.remove('hidden');
     }
 
@@ -605,73 +528,24 @@
 
     async function handleManagerPinSubmit(e) {
       e.preventDefault();
-      if (managerLockoutUntil && Date.now() < managerLockoutUntil) {
-        const secs = Math.ceil((managerLockoutUntil - Date.now()) / 1000);
-        document.getElementById('manager-lockout-alert').textContent = `Locked. Please wait ${secs}s.`;
-        document.getElementById('manager-lockout-alert').classList.remove('hidden');
+      const errEl = document.getElementById('manager-pin-error');
+      errEl.classList.add('hidden');
+      if (!supabase) {
+        errEl.textContent = 'Sign-in service is not available.';
+        errEl.classList.remove('hidden');
         return;
       }
-
-      const input = document.getElementById('manager-pin-input').value;
-      const storedHash = await getManagerPinHash();
-      const inputHash = await hashPin(input);
-
-      if (inputHash === storedHash) {
-        isManagerAuthenticated = true;
-        closeManagerPinModal();
-        alert('Manager Hub unlocked successfully!');
-      } else {
-        managerWrongAttempts++;
-        if (managerWrongAttempts >= 5) {
-          managerLockoutUntil = Date.now() + 5 * 60 * 1000;
-          document.getElementById('manager-lockout-alert').textContent = '5 incorrect attempts. Locked for 5 minutes.';
-          document.getElementById('manager-lockout-alert').classList.remove('hidden');
-        } else {
-          document.getElementById('manager-pin-error').textContent = `Incorrect PIN. ${5 - managerWrongAttempts} attempts remaining.`;
-          document.getElementById('manager-pin-error').classList.remove('hidden');
-        }
+      const code = document.getElementById('manager-id-input').value.trim();
+      const pin = document.getElementById('manager-pin-input').value.trim();
+      document.getElementById('manager-pin-input').value = '';
+      const { data, error } = await supabase.rpc('jotra_login', { p_code: code, p_pin: pin });
+      if (error || !data || !data.ok) {
+        errEl.textContent = (data && data.message) ? data.message : 'Incorrect ID or PIN.';
+        errEl.classList.remove('hidden');
+        return;
       }
-    }
-
-    function openMasterChangePinModal() {
+      isManagerAuthenticated = true;
       closeManagerPinModal();
-      document.getElementById('master-pin-modal').classList.remove('hidden');
-    }
-
-    function closeMasterChangePinModal() {
-      document.getElementById('master-pin-modal').classList.add('hidden');
-    }
-
-    async function handleMasterPinSubmit(e) {
-      e.preventDefault();
-      const masterPin = document.getElementById('master-auth-pin').value;
-      const newPin = document.getElementById('new-manager-pin').value;
-      const confirmPin = document.getElementById('confirm-manager-pin').value;
-
-      if (masterPin !== '0000') {
-        document.getElementById('master-pin-error').textContent = 'Incorrect Master PIN.';
-        document.getElementById('master-pin-error').classList.remove('hidden');
-        return;
-      }
-
-      if (newPin.length < 4) {
-        document.getElementById('master-pin-error').textContent = 'Manager PIN must be at least 4 digits.';
-        document.getElementById('master-pin-error').classList.remove('hidden');
-        return;
-      }
-
-      if (newPin !== confirmPin) {
-        document.getElementById('master-pin-error').textContent = 'New PINs do not match.';
-        document.getElementById('master-pin-error').classList.remove('hidden');
-        return;
-      }
-
-      await setManagerPin(newPin);
-      document.getElementById('master-pin-success').textContent = 'Manager PIN updated successfully!';
-      document.getElementById('master-pin-success').classList.remove('hidden');
-      setTimeout(() => {
-        closeMasterChangePinModal();
-      }, 1200);
     }
 
     function dismissReferralBanner() {

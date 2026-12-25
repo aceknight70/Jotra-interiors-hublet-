@@ -4,6 +4,7 @@ import {
   ProofPublicResponse, ProofClaim, ProofEvidence, ProofTeamMember, ProofOrgLink,
   rpcProofPublic, formatVerificationBadge, normalizeClaimStatus
 } from '../proofServices';
+import { getTenantLogo } from '../hubServices';
 
 interface PublicProofPageProps {
   token: string;
@@ -116,7 +117,7 @@ export default function PublicProofPage({ token, onGoToShowroom }: PublicProofPa
             onClick={onGoToShowroom}
             className="w-full min-h-[44px] py-3 px-4 bg-white hover:bg-neutral-100 text-neutral-950 font-black text-xs rounded-xl transition-all"
           >
-            Go to Jotra Interiors Showroom
+            Go to Jotra Interior Showroom
           </button>
         </div>
       </div>
@@ -140,13 +141,26 @@ export default function PublicProofPage({ token, onGoToShowroom }: PublicProofPa
             onClick={onGoToShowroom}
             className="min-h-[40px] px-4 py-2 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-xs font-bold rounded-xl"
           >
-            Visit Jotra Interiors Showroom
+            Visit Jotra Interior Showroom
           </button>
         </div>
 
         {/* Profile Overview */}
         <div className="bg-neutral-900 border border-emerald-500/30 rounded-3xl p-6 sm:p-8 shadow-xl space-y-3">
-          <h1 className="text-2xl sm:text-3xl font-black text-white">{displayName}</h1>
+          <div className="flex items-center gap-4">
+            {(() => {
+              const logo = getTenantLogo({
+                tenant_name: data.tenant_name || displayName,
+                referral_code: null,
+              });
+              return logo ? (
+                <div className={`w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center flex-shrink-0 shadow-md ${logo.containerClass}`}>
+                  <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
+                </div>
+              ) : null;
+            })()}
+            <h1 className="text-2xl sm:text-3xl font-black text-white">{displayName}</h1>
+          </div>
           {profile.headline && (
             <p className="text-sm font-bold text-emerald-400">{profile.headline}</p>
           )}

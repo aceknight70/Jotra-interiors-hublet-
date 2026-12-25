@@ -8,24 +8,44 @@ import {
 import { 
   JotraTenant, JotraTenantProduct, JotraTenantOrder, JotraTenantCommission,
   JotraMasterNotification, fetchActiveTenants, fetchAllTenants, getTenantByCode,
-  saveTenant, deleteTenant, resetTenantPin, logTenantTraffic, updateTenantPhotoSlot,
+  saveTenant, deleteTenant, logTenantTraffic, updateTenantPhotoSlot,
   fetchTenantProducts, saveTenantProduct, deleteTenantProduct, createTenantOrder,
   fetchTenantOrders, updateTenantOrderStatus, fetchTenantCommissions, fetchAllCommissions,
   recordCommission, updateCommissionStatus, fetchMasterNotifications, markNotificationSeen,
-  uploadTenantPhoto, hashPin, getManagerPinHash, setManagerPin
+  uploadTenantPhoto, getTenantLogo
 } from '../hubServices';
+import {
+  AdminSession,
+  INTEREST_ACTION_LABELS,
+  InterestReportRow,
+  rpcJotraAdminAddManager,
+  rpcJotraAdminInterestReport,
+  rpcJotraAdminSetContactWhatsapp,
+  rpcJotraAdminSetTenantPin,
+  rpcJotraChangeTenantPin,
+  rpcJotraLogTenantInterest,
+  rpcJotraTenantLogin,
+  validateStaffPinFormat,
+  validateTenantPinFormat,
+} from '../jotraSecurity';
 import MyProofPage from './MyProofPage';
 import TenantProofReview from './TenantProofReview';
+import { supabase } from '../supabase';
+import { BUSINESS_NAME, BUSINESS_PHONE, BUSINESS_TAGLINE } from '../seoConfig';
 
 interface HubTenantProps {
   onBack?: () => void;
   isStaffLoggedIn?: boolean;
+  adminSession?: AdminSession | null;
+  onRequestLogin?: () => void;
   initialCode?: string | null;
   onSetReferralBanner?: (tenant: JotraTenant | null) => void;
   onGoToShowroom?: () => void;
   isManagerAuthenticated?: boolean;
   setIsManagerAuthenticated?: (v: boolean) => void;
   onTenantSpaceChange?: (inTenantSpace: boolean) => void;
+  jotraWhatsappNumber?: string;
+  onWhatsappNumberChanged?: (num: string) => void;
 }
 
 // Public base URL setting for shareable links; falls back to window.location.origin if empty
@@ -43,72 +63,60 @@ export const getTenantShareableLink = (code: string) => {
   return `${base}/?tenant=${encodeURIComponent(code || '')}`;
 };
 
-// 30 high-quality workshop & artisan placeholder visual templates
-const PLACEHOLDER_IMAGES = [
-  'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?auto=format&fit=crop&w=600&q=80', // Welding torch
-  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80', // Electrical board
-  'https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=600&q=80', // Metal fabrication
-  'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=600&q=80', // Electrical wiring
-  'https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?auto=format&fit=crop&w=600&q=80', // Steel cutting
-  'https://images.unsplash.com/photo-1508873696983-2df5703bc225?auto=format&fit=crop&w=600&q=80', // Industrial sparks
-  'https://images.unsplash.com/photo-1530124566582-a618bc2615dc?auto=format&fit=crop&w=600&q=80', // Tools & workshop
-  'https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=600&q=80', // Workshop craft
-  'https://images.unsplash.com/photo-1572981779307-38b8cabb2407?auto=format&fit=crop&w=600&q=80', // Electrical switches
-  'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?auto=format&fit=crop&w=600&q=80', // Construction worker
-  'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=600&q=80', // Safety helmet
-  'https://images.unsplash.com/photo-1616401784845-180882ba9ba8?auto=format&fit=crop&w=600&q=80', // Equipment
-  'https://images.unsplash.com/photo-1505797149-43b0069ec26b?auto=format&fit=crop&w=600&q=80', // Precision welding
-  'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=600&q=80', // Tech gears
-  'https://images.unsplash.com/photo-1581092795360-fd1ca04f0952?auto=format&fit=crop&w=600&q=80', // Metal tube
-  'https://images.unsplash.com/photo-1581092162384-8987c1d64718?auto=format&fit=crop&w=600&q=80', // Industrial piping
-  'https://images.unsplash.com/photo-1581092334651-ddf26d9a09d0?auto=format&fit=crop&w=600&q=80', // Machine lathe
-  'https://images.unsplash.com/photo-1581093458791-9f3c3900df4b?auto=format&fit=crop&w=600&q=80', // Electronic components
-  'https://images.unsplash.com/photo-1581093450021-4a7360e9a6b5?auto=format&fit=crop&w=600&q=80', // Power breakers
-  'https://images.unsplash.com/photo-1581093588401-fbb62a02f120?auto=format&fit=crop&w=600&q=80', // Assembly bench
-  'https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=600&q=80', // Welder in mask
-  'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80', // Circuitry
-  'https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=600&q=80', // Iron framing
-  'https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?auto=format&fit=crop&w=600&q=80', // Grinder sparks
-  'https://images.unsplash.com/photo-1530124566582-a618bc2615dc?auto=format&fit=crop&w=600&q=80', // Measuring caliper
-  'https://images.unsplash.com/photo-1572981779307-38b8cabb2407?auto=format&fit=crop&w=600&q=80', // Power socket box
-  'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?auto=format&fit=crop&w=600&q=80', // Heavy machinery
-  'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=600&q=80', // Project supervisor
-  'https://images.unsplash.com/photo-1505797149-43b0069ec26b?auto=format&fit=crop&w=600&q=80', // Steel joinery
-  'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=600&q=80'  // Finished electrical box
-];
+const JOTRA_LOGO_SRC = '/assets/aistudio/Screenshot_20261225_122117_ChatGPT_6e564358.jpg';
 
 export default function HubTenant({ 
   onBack, 
-  isStaffLoggedIn, 
+  isStaffLoggedIn,
+  adminSession,
+  onRequestLogin,
   initialCode, 
   onSetReferralBanner,
   onGoToShowroom,
   isManagerAuthenticated,
   setIsManagerAuthenticated,
-  onTenantSpaceChange
+  onTenantSpaceChange,
+  jotraWhatsappNumber = BUSINESS_PHONE,
+  onWhatsappNumberChanged
 }: HubTenantProps) {
   // Navigation & Tenant state
   const [tenants, setTenants] = useState<JotraTenant[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<JotraTenant | null>(null);
   const [pendingConfirmationTenant, setPendingConfirmationTenant] = useState<{ tenant: JotraTenant; source: 'referral' | 'discovery' } | null>(null);
   const [tenantNotFound, setTenantNotFound] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCode);
+  const [resolvingInitialTenant, setResolvingInitialTenant] = useState(Boolean(initialCode));
+  const [bannerProducts, setBannerProducts] = useState<Array<{ id: string; name: string; imageUrl: string }>>([]);
+  const [referralCopied, setReferralCopied] = useState(false);
   const [search, setSearch] = useState('');
   const [enterCode, setEnterCode] = useState('');
   const [enterCodeError, setEnterCodeError] = useState('');
+
+  const isMaster = Boolean(adminSession && adminSession.role === 'master' && !adminSession.must_change_pin);
+  const isManager = Boolean(adminSession && adminSession.role === 'manager' && !adminSession.must_change_pin);
+  const isSignedInManager = isMaster || isManager || Boolean(isManagerAuthenticated && isStaffLoggedIn);
 
   // Active space view
   const [activeTab, setActiveTab] = useState<'gallery' | 'products' | 'admin'>('gallery');
   const [ownerSubTab, setOwnerSubTab] = useState<'dashboard' | 'proof'>('dashboard');
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  // Tenant Authentication
+  // Tenant Authentication (server-side RPC, PIN kept strictly in memory only while submitting)
   const [isTenantAuthenticated, setIsTenantAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [pinSubmitting, setPinSubmitting] = useState(false);
   const [pinAttempts, setPinAttempts] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
   const [remainingLockoutSecs, setRemainingLockoutSecs] = useState(0);
+
+  // Tenant Change PIN state (inside authenticated Owner Access)
+  const [oldTenantPinInput, setOldTenantPinInput] = useState('');
+  const [newTenantPinInput, setNewTenantPinInput] = useState('');
+  const [confirmTenantPinInput, setConfirmTenantPinInput] = useState('');
+  const [changeTenantPinError, setChangeTenantPinError] = useState('');
+  const [changeTenantPinSuccess, setChangeTenantPinSuccess] = useState('');
+  const [changingTenantPin, setChangingTenantPin] = useState(false);
 
   // Tenant Products & Ordering
   const [tenantProducts, setTenantProducts] = useState<JotraTenantProduct[]>([]);
@@ -128,65 +136,84 @@ export default function HubTenant({
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [uploadingSlotIndex, setUploadingSlotIndex] = useState<number | null>(null);
 
-  // Manager Hub state & PIN Security
+  // Master / Manager Hub state
   const [isManagerMode, setIsManagerMode] = useState(false);
   const [managerTab, setManagerTab] = useState<'tenants' | 'commissions' | 'notifications' | 'master_settings'>('tenants');
   const [managerTenants, setManagerTenants] = useState<JotraTenant[]>([]);
   const [allCommissions, setAllCommissions] = useState<JotraTenantCommission[]>([]);
   const [notifications, setNotifications] = useState<JotraMasterNotification[]>([]);
   const [editingTenant, setEditingTenant] = useState<Partial<JotraTenant> | null>(null);
-  const [resetPinTenant, setResetPinTenant] = useState<JotraTenant | null>(null);
-  const [newPinValue, setNewPinValue] = useState('');
   const [newCommissionForm, setNewCommissionForm] = useState({
     tenant_id: '',
     invoice_reference: '',
     customer_name: '',
     sale_amount: '',
     commission_rate: 1.0,
-    logged_by_staff: 'Manager'
+    logged_by_staff: adminSession?.name || 'Manager'
   });
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [linkModalTenant, setLinkModalTenant] = useState<JotraTenant | null>(null);
   const [isLinkCopied, setIsLinkCopied] = useState(false);
 
-  // Manager PIN Modal State
-  const [showManagerPinModal, setShowManagerPinModal] = useState(false);
-  const [managerPinInput, setManagerPinInput] = useState('');
-  const [managerPinError, setManagerPinError] = useState('');
-  const [managerPinAttempts, setManagerPinAttempts] = useState(0);
-  const [managerLockoutUntil, setManagerLockoutUntil] = useState<number | null>(null);
-  const [managerRemainingLockoutSecs, setManagerRemainingLockoutSecs] = useState(0);
-  const [storedManagerPinHash, setStoredManagerPinHash] = useState<string | null | undefined>(undefined);
-  const [checkingManagerPin, setCheckingManagerPin] = useState(false);
+  // Set Tenant PIN Modal (Master or Manager confirms with own PIN)
+  const [resetPinTenant, setResetPinTenant] = useState<JotraTenant | null>(null);
+  const [newPinValue, setNewPinValue] = useState('');
+  const [setPinAdminConfirm, setSetPinAdminConfirm] = useState('');
+  const [tenantPinModalError, setTenantPinModalError] = useState('');
+  const [setPinSuccess, setSetPinSuccess] = useState('');
+  const [setPinSaving, setSetPinSaving] = useState(false);
 
-  // Master Set / Change Manager PIN Modal State
-  const [showMasterChangePinModal, setShowMasterChangePinModal] = useState(false);
-  const [masterPinInput, setMasterPinInput] = useState('');
-  const [newManagerPinInput, setNewManagerPinInput] = useState('');
-  const [confirmNewManagerPinInput, setConfirmNewManagerPinInput] = useState('');
-  const [masterPinError, setMasterPinError] = useState('');
-  const [masterPinSuccess, setMasterPinSuccess] = useState('');
-  const [isSavingManagerPin, setIsSavingManagerPin] = useState(false);
+  // Add Manager state (Master only)
+  const [addMgrName, setAddMgrName] = useState('');
+  const [addMgrCode, setAddMgrCode] = useState('');
+  const [addMgrTempPin, setAddMgrTempPin] = useState('');
+  const [addMgrAdminPin, setAddMgrAdminPin] = useState('');
+  const [addMgrError, setAddMgrError] = useState('');
+  const [addMgrSuccess, setAddMgrSuccess] = useState('');
+  const [addMgrSaving, setAddMgrSaving] = useState(false);
+
+  // Change Jotra WhatsApp number state (Master only)
+  const [newWaNumber, setNewWaNumber] = useState(jotraWhatsappNumber);
+  const [waAdminPin, setWaAdminPin] = useState('');
+  const [waError, setWaError] = useState('');
+  const [waSuccess, setWaSuccess] = useState('');
+  const [waSaving, setWaSaving] = useState(false);
+
+  // Interest Report Modal state (Master or Manager)
+  const [reportTenant, setReportTenant] = useState<JotraTenant | null>(null);
+  const [reportAdminPin, setReportAdminPin] = useState('');
+  const [reportRows, setReportRows] = useState<InterestReportRow[]>([]);
+  const [reportLoaded, setReportLoaded] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
 
   // Hublet HTML Code Exporter state
   const [isHtmlCodeCopied, setIsHtmlCodeCopied] = useState(false);
   const [isHtmlTicked, setIsHtmlTicked] = useState(false);
 
-  // Load Tenants list
-  const loadTenants = async () => {
-    setLoading(true);
+  // Load tenant list fast: when ?tenant=CODE is present, load that tenant FIRST before the full list
+  const loadTenants = async (skipInitialLookup = false) => {
     try {
-      const active = await fetchActiveTenants();
-      setTenants(active);
-
-      // Handle initial code from URL (?tenant=CODE)
-      if (initialCode) {
+      if (!skipInitialLookup && initialCode) {
+        setResolvingInitialTenant(true);
         const found = await getTenantByCode(initialCode);
         if (found) {
           setPendingConfirmationTenant({ tenant: found, source: 'referral' });
+          setTenantNotFound(null);
         } else {
           setTenantNotFound(initialCode);
         }
+        setResolvingInitialTenant(false);
+
+        // Fill in the rest of the storefronts quietly in the background
+        fetchActiveTenants()
+          .then(setTenants)
+          .catch(err => console.error('Error loading storefronts in background:', err));
+      } else {
+        setLoading(true);
+        const active = await fetchActiveTenants();
+        setTenants(active);
+        setLoading(false);
       }
 
       if (isManagerMode) {
@@ -196,13 +223,66 @@ export default function HubTenant({
     } catch (err) {
       console.error('Error loading tenants:', err);
     } finally {
+      setResolvingInitialTenant(false);
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadTenants();
+    loadTenants(false);
   }, [isManagerMode]);
+
+  // Fetch up to 3 real Jotra Interior product pictures for the top white banner (no prices, no stock photos)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from('products')
+          .select('id, description_headline, front_image_url, category')
+          .eq('client_id', 'jotra')
+          .not('front_image_url', 'is', null)
+          .limit(30);
+
+        if (!active || !Array.isArray(data)) return;
+        const valid = data.filter(
+          (row: any) => typeof row?.front_image_url === 'string' && row.front_image_url.trim().length > 0
+        );
+        const picked: Array<{ id: string; name: string; imageUrl: string }> = [];
+        const preferred = ['doors', 'furniture', 'ceilings'];
+        for (const cat of preferred) {
+          const match = valid.find(
+            (row: any) =>
+              String(row.category || '').toLowerCase().trim() === cat &&
+              !picked.some(p => p.id === row.id)
+          );
+          if (match) {
+            picked.push({
+              id: match.id,
+              name: match.description_headline || BUSINESS_NAME,
+              imageUrl: match.front_image_url.trim(),
+            });
+          }
+        }
+        for (const row of valid) {
+          if (picked.length >= 3) break;
+          if (!picked.some(p => p.id === row.id)) {
+            picked.push({
+              id: row.id,
+              name: row.description_headline || BUSINESS_NAME,
+              imageUrl: row.front_image_url.trim(),
+            });
+          }
+        }
+        setBannerProducts(picked.slice(0, 3));
+      } catch (err) {
+        console.warn('Could not load Jotra banner product pictures:', err);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Handle countdown for lockout
   useEffect(() => {
@@ -220,32 +300,10 @@ export default function HubTenant({
     return () => clearInterval(interval);
   }, [lockoutUntil]);
 
-  // Handle countdown for Manager Lockout
+  // Sync displayed Jotra WhatsApp number when updated from parent
   useEffect(() => {
-    if (!managerLockoutUntil) return;
-    const interval = setInterval(() => {
-      const diff = Math.ceil((managerLockoutUntil - Date.now()) / 1000);
-      if (diff <= 0) {
-        setManagerLockoutUntil(null);
-        setManagerPinAttempts(0);
-        setManagerPinError('');
-      } else {
-        setManagerRemainingLockoutSecs(diff);
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [managerLockoutUntil]);
-
-  // Fetch current Manager PIN configuration when Manager PIN modal opens
-  useEffect(() => {
-    if (showManagerPinModal) {
-      setCheckingManagerPin(true);
-      getManagerPinHash().then(hash => {
-        setStoredManagerPinHash(hash);
-        setCheckingManagerPin(false);
-      });
-    }
-  }, [showManagerPinModal]);
+    setNewWaNumber(jotraWhatsappNumber);
+  }, [jotraWhatsappNumber]);
 
   // Load space details when tenant is selected
   useEffect(() => {
@@ -270,6 +328,19 @@ export default function HubTenant({
       onTenantSpaceChange?.(false);
     };
   }, [onTenantSpaceChange]);
+
+  // Exit Master/Manager Hub immediately if staff signs out
+  useEffect(() => {
+    if (!isSignedInManager && isManagerMode) {
+      setIsManagerMode(false);
+      setResetPinTenant(null);
+      setNewPinValue('');
+      setSetPinAdminConfirm('');
+      setTenantPinModalError('');
+      setReportTenant(null);
+      setReportAdminPin('');
+    }
+  }, [isSignedInManager, isManagerMode]);
 
   // Load authenticated data for tenant
   const loadAuthenticatedTenantData = async (tenantId: string) => {
@@ -323,7 +394,7 @@ export default function HubTenant({
     }
   };
 
-  // Tenant PIN Authentication (4-digit, hashed with SHA-256)
+  // Tenant PIN Authentication (server-side RPC: jotra_tenant_login)
   const handleTenantLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTenant) return;
@@ -333,30 +404,82 @@ export default function HubTenant({
       return;
     }
 
-    if (pinInput.length !== 4) {
-      setPinError('Please enter a 4-digit PIN.');
+    const referralCode = (selectedTenant.referral_code || '').trim().toUpperCase();
+    if (!referralCode) {
+      setPinError('This storefront does not have a referral code configured yet.');
       return;
     }
 
-    const inputHash = await hashPin(pinInput);
+    const formatErr = validateTenantPinFormat(pinInput);
+    if (formatErr) {
+      setPinError(formatErr);
+      return;
+    }
 
-    if (selectedTenant.pixel_id && selectedTenant.pixel_id === inputHash) {
-      setIsTenantAuthenticated(true);
-      setPinError('');
+    setPinSubmitting(true);
+    setPinError('');
+    try {
+      const submittedPin = pinInput.trim();
       setPinInput('');
-      setPinAttempts(0);
-      await loadAuthenticatedTenantData(selectedTenant.id);
-    } else {
-      const newAttempts = pinAttempts + 1;
-      setPinAttempts(newAttempts);
-      if (newAttempts >= 5) {
-        const lockoutTime = Date.now() + 5 * 60 * 1000; // 5 minutes
-        setLockoutUntil(lockoutTime);
-        setRemainingLockoutSecs(300);
-        setPinError('5 incorrect attempts. Account locked for 5 minutes.');
+      const res = await rpcJotraTenantLogin(referralCode, submittedPin);
+      if (res.ok) {
+        setIsTenantAuthenticated(true);
+        setPinError('');
+        setPinAttempts(0);
+        await loadAuthenticatedTenantData(selectedTenant.id);
       } else {
-        setPinError(`Incorrect PIN. ${5 - newAttempts} attempt(s) remaining.`);
+        const newAttempts = pinAttempts + 1;
+        setPinAttempts(newAttempts);
+        if (newAttempts >= 5) {
+          const lockoutTime = Date.now() + 5 * 60 * 1000;
+          setLockoutUntil(lockoutTime);
+          setRemainingLockoutSecs(300);
+          setPinError('5 incorrect attempts. Please wait 5 minutes before trying again.');
+        } else {
+          setPinError(res.message || `Incorrect PIN. ${5 - newAttempts} attempt(s) remaining.`);
+        }
       }
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
+
+  const handleTenantChangePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenant?.referral_code) return;
+    setChangeTenantPinError('');
+    setChangeTenantPinSuccess('');
+
+    const oldErr = validateTenantPinFormat(oldTenantPinInput);
+    if (oldErr) {
+      setChangeTenantPinError('Please enter your current PIN (4 to 12 digits).');
+      return;
+    }
+    const newErr = validateTenantPinFormat(newTenantPinInput);
+    if (newErr) {
+      setChangeTenantPinError(newErr);
+      return;
+    }
+    if (newTenantPinInput.trim() !== confirmTenantPinInput.trim()) {
+      setChangeTenantPinError('New PINs do not match.');
+      return;
+    }
+
+    setChangingTenantPin(true);
+    try {
+      const oldVal = oldTenantPinInput.trim();
+      const newVal = newTenantPinInput.trim();
+      setOldTenantPinInput('');
+      setNewTenantPinInput('');
+      setConfirmTenantPinInput('');
+      const res = await rpcJotraChangeTenantPin(selectedTenant.referral_code, oldVal, newVal);
+      if (!res.ok) {
+        setChangeTenantPinError(res.message);
+      } else {
+        setChangeTenantPinSuccess(res.message || 'PIN updated successfully.');
+      }
+    } finally {
+      setChangingTenantPin(false);
     }
   };
 
@@ -364,6 +487,11 @@ export default function HubTenant({
     setIsTenantAuthenticated(false);
     setOwnerSubTab('dashboard');
     setActiveTab('gallery');
+    setOldTenantPinInput('');
+    setNewTenantPinInput('');
+    setConfirmTenantPinInput('');
+    setChangeTenantPinError('');
+    setChangeTenantPinSuccess('');
   };
 
   // Upload Photo to Gallery slot (survives logout & across devices)
@@ -421,6 +549,12 @@ export default function HubTenant({
         delivery_address: deliveryAddress,
         status: 'Pending'
       });
+      rpcJotraLogTenantInterest({
+        referralCode: selectedTenant.referral_code,
+        productId: orderingProduct.id || null,
+        productName: orderingProduct.product_name,
+        action: 'add_to_order',
+      });
       setOrderSuccess(true);
       setTimeout(() => {
         setOrderSuccess(false);
@@ -469,24 +603,22 @@ export default function HubTenant({
     }
   };
 
-  // Manager Hub actions & PIN protection
+  // Master / Manager Hub actions (role-gated by jotra_login session from App)
   const handleOpenManagerHubClick = async () => {
-    if (isManagerAuthenticated) {
-      setIsManagerMode(true);
-      setManagerTab('tenants');
-      const [fullTenants, commissions, notifs] = await Promise.all([
-        fetchAllTenants(),
-        fetchAllCommissions(),
-        fetchMasterNotifications()
-      ]);
-      setManagerTenants(fullTenants);
-      setAllCommissions(commissions);
-      setNotifications(notifs);
-    } else {
-      setManagerPinInput('');
-      setManagerPinError('');
-      setShowManagerPinModal(true);
+    if (!isSignedInManager) {
+      if (onRequestLogin) onRequestLogin();
+      return;
     }
+    setIsManagerMode(true);
+    setManagerTab('tenants');
+    const [fullTenants, commissions, notifs] = await Promise.all([
+      fetchAllTenants(),
+      fetchAllCommissions(),
+      fetchMasterNotifications()
+    ]);
+    setManagerTenants(fullTenants);
+    setAllCommissions(commissions);
+    setNotifications(notifs);
   };
 
   const handleLockManagerHub = () => {
@@ -496,102 +628,11 @@ export default function HubTenant({
     }
   };
 
-  const handleManagerPinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (managerLockoutUntil && Date.now() < managerLockoutUntil) {
-      setManagerPinError(`Manager Hub locked. Please wait ${managerRemainingLockoutSecs}s.`);
-      return;
-    }
-
-    if (!storedManagerPinHash) {
-      setManagerPinError('Master must set the Manager PIN first.');
-      return;
-    }
-
-    if (!managerPinInput.trim()) {
-      setManagerPinError('Please enter the Manager PIN.');
-      return;
-    }
-
-    const inputHash = await hashPin(managerPinInput.trim());
-    if (inputHash === storedManagerPinHash) {
-      // Session authenticated
-      if (setIsManagerAuthenticated) {
-        setIsManagerAuthenticated(true);
-      }
-      setShowManagerPinModal(false);
-      setIsManagerMode(true);
-      setManagerPinInput('');
-      setManagerPinError('');
-      setManagerPinAttempts(0);
-      const [fullTenants, commissions, notifs] = await Promise.all([
-        fetchAllTenants(),
-        fetchAllCommissions(),
-        fetchMasterNotifications()
-      ]);
-      setManagerTenants(fullTenants);
-      setAllCommissions(commissions);
-      setNotifications(notifs);
-    } else {
-      const next = managerPinAttempts + 1;
-      setManagerPinAttempts(next);
-      if (next >= 5) {
-        const lockUntil = Date.now() + 5 * 60 * 1000;
-        setManagerLockoutUntil(lockUntil);
-        setManagerRemainingLockoutSecs(300);
-        setManagerPinError('5 incorrect attempts. Manager Hub locked for 5 minutes.');
-      } else {
-        setManagerPinError(`Incorrect Manager PIN. ${5 - next} attempt(s) remaining.`);
-      }
-    }
-  };
-
-  const handleMasterChangePinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMasterPinError('');
-    setMasterPinSuccess('');
-
-    // Check Master PIN (must match Master credentials: '0000' or active staff login)
-    if (!isStaffLoggedIn && masterPinInput.trim() !== '0000') {
-      setMasterPinError('Incorrect Master PIN.');
-      return;
-    }
-
-    if (!newManagerPinInput.trim() || newManagerPinInput.trim().length < 4) {
-      setMasterPinError('Manager PIN must be at least 4 digits.');
-      return;
-    }
-
-    if (newManagerPinInput.trim() !== confirmNewManagerPinInput.trim()) {
-      setMasterPinError('New PINs do not match.');
-      return;
-    }
-
-    setIsSavingManagerPin(true);
-    try {
-      await setManagerPin(newManagerPinInput.trim());
-      const newHash = await hashPin(newManagerPinInput.trim());
-      setStoredManagerPinHash(newHash);
-      setMasterPinSuccess('Manager PIN updated successfully! It is now active.');
-      setMasterPinInput('');
-      setNewManagerPinInput('');
-      setConfirmNewManagerPinInput('');
-      setTimeout(() => {
-        setShowMasterChangePinModal(false);
-        setMasterPinSuccess('');
-      }, 1500);
-    } catch (err: any) {
-      setMasterPinError('Failed to save Manager PIN: ' + err.message);
-    } finally {
-      setIsSavingManagerPin(false);
-    }
-  };
-
   const handleSaveTenantManager = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTenant?.tenant_name) return;
     try {
-      await saveTenant(editingTenant, 'manager');
+      await saveTenant(editingTenant, isMaster ? 'master' : 'manager');
       setEditingTenant(null);
       const fullTenants = await fetchAllTenants();
       setManagerTenants(fullTenants);
@@ -601,21 +642,166 @@ export default function HubTenant({
     }
   };
 
+  // Step 3: Master or Manager sets a tenant's PIN via jotra_admin_set_tenant_pin
   const handleResetPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetPinTenant || newPinValue.length !== 4) {
-      alert('Please enter a valid 4-digit PIN.');
+    if (!resetPinTenant || !adminSession) return;
+    setTenantPinModalError('');
+    setSetPinSuccess('');
+
+    const pinErr = validateTenantPinFormat(newPinValue);
+    if (pinErr) {
+      setTenantPinModalError(pinErr);
       return;
     }
+    if (!setPinAdminConfirm.trim()) {
+      setTenantPinModalError('Please type your own PIN to confirm.');
+      return;
+    }
+    if (!resetPinTenant.referral_code) {
+      setTenantPinModalError('This tenant does not have a referral code assigned yet.');
+      return;
+    }
+
+    setSetPinSaving(true);
     try {
-      await resetTenantPin(resetPinTenant.id, newPinValue);
-      alert(`PIN successfully reset for ${resetPinTenant.tenant_name}.`);
-      setResetPinTenant(null);
-      setNewPinValue('');
-      const fullTenants = await fetchAllTenants();
-      setManagerTenants(fullTenants);
-    } catch (err: any) {
-      alert('Failed to reset PIN: ' + err.message);
+      const adminPinToSend = setPinAdminConfirm.trim();
+      const newTenantPinToSend = newPinValue.trim();
+      setSetPinAdminConfirm('');
+      const res = await rpcJotraAdminSetTenantPin({
+        p_admin_code: adminSession.code,
+        p_admin_pin: adminPinToSend,
+        p_referral_code: resetPinTenant.referral_code,
+        p_new_pin: newTenantPinToSend,
+      });
+      if (!res.ok) {
+        setTenantPinModalError(res.message);
+      } else {
+        setNewPinValue('');
+        setSetPinSuccess(res.message || `PIN updated for ${resetPinTenant.tenant_name}.`);
+        setTimeout(() => {
+          setResetPinTenant(null);
+          setNewPinValue('');
+          setSetPinAdminConfirm('');
+          setTenantPinModalError('');
+          setSetPinSuccess('');
+        }, 1200);
+      }
+    } finally {
+      setSetPinSaving(false);
+    }
+  };
+
+  // Step 2: Master-only Add Manager via jotra_admin_add_person
+  const handleAddManagerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isMaster || !adminSession) return;
+    setAddMgrError('');
+    setAddMgrSuccess('');
+
+    if (!addMgrName.trim() || !addMgrCode.trim()) {
+      setAddMgrError('Please enter the manager name and ID.');
+      return;
+    }
+    const tempErr = validateStaffPinFormat(addMgrTempPin);
+    if (tempErr) {
+      setAddMgrError(tempErr);
+      return;
+    }
+    if (!addMgrAdminPin.trim()) {
+      setAddMgrError('Please type your Master PIN again to confirm.');
+      return;
+    }
+
+    setAddMgrSaving(true);
+    try {
+      const adminPinToSend = addMgrAdminPin.trim();
+      const tempPinToSend = addMgrTempPin.trim();
+      setAddMgrAdminPin('');
+      const res = await rpcJotraAdminAddManager({
+        p_admin_code: adminSession.code,
+        p_admin_pin: adminPinToSend,
+        p_name: addMgrName.trim(),
+        p_code: addMgrCode.trim(),
+        p_temp_pin: tempPinToSend,
+      });
+      if (!res.ok) {
+        setAddMgrError(res.message);
+      } else {
+        setAddMgrName('');
+        setAddMgrCode('');
+        setAddMgrTempPin('');
+        setAddMgrSuccess(res.message || 'Manager added successfully.');
+      }
+    } finally {
+      setAddMgrSaving(false);
+    }
+  };
+
+  // Step 5: Master-only Change Jotra WhatsApp number via jotra_admin_set_contact_whatsapp
+  const handleChangeWhatsappSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isMaster || !adminSession) return;
+    setWaError('');
+    setWaSuccess('');
+
+    const cleanNumber = newWaNumber.trim();
+    if (cleanNumber.replace(/[^0-9]/g, '').length < 7) {
+      setWaError('Please enter a valid phone number.');
+      return;
+    }
+    if (!waAdminPin.trim()) {
+      setWaError('Please type your Master PIN again to confirm.');
+      return;
+    }
+
+    setWaSaving(true);
+    try {
+      const adminPinToSend = waAdminPin.trim();
+      setWaAdminPin('');
+      const res = await rpcJotraAdminSetContactWhatsapp({
+        p_admin_code: adminSession.code,
+        p_admin_pin: adminPinToSend,
+        p_number: cleanNumber,
+      });
+      if (!res.ok) {
+        setWaError(res.message);
+      } else {
+        setWaSuccess(res.message || 'Jotra Interior WhatsApp number updated.');
+        onWhatsappNumberChanged?.(cleanNumber);
+      }
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
+  // Step 6: Master or Manager Interest Report via jotra_admin_interest_report
+  const handleLoadInterestReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportTenant?.referral_code || !adminSession) return;
+    if (!reportAdminPin.trim()) {
+      setReportError('Please enter your PIN to view this report.');
+      return;
+    }
+    setReportLoading(true);
+    setReportError('');
+    try {
+      const pinToSend = reportAdminPin.trim();
+      setReportAdminPin('');
+      const res = await rpcJotraAdminInterestReport({
+        p_admin_code: adminSession.code,
+        p_admin_pin: pinToSend,
+        p_referral_code: reportTenant.referral_code,
+      });
+      if (!res.ok) {
+        setReportError(res.message);
+        setReportLoaded(false);
+      } else {
+        setReportRows(res.data?.rows || []);
+        setReportLoaded(true);
+      }
+    } finally {
+      setReportLoading(false);
     }
   };
 
@@ -690,46 +876,55 @@ export default function HubTenant({
     <div className="max-w-7xl mx-auto space-y-6">
       {/* CONFIRMATION MODAL ("Is this who you want to buy from?") */}
       {pendingConfirmationTenant && (
-        <div className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-emerald-500/40 rounded-3xl max-w-md w-full p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center mx-auto mb-5 shadow-lg">
-              <Store className="w-8 h-8" />
-            </div>
-            
-            <span className="text-[10px] font-black tracking-widest uppercase px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+        <div className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+            {(() => {
+              const logo = getTenantLogo(pendingConfirmationTenant.tenant);
+              return logo ? (
+                <div className={`w-20 h-20 rounded-2xl overflow-hidden flex items-center justify-center mx-auto mb-4 shadow-md ${logo.containerClass}`}>
+                  <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-[#6B0F1A]/10 text-[#6B0F1A] border border-[#6B0F1A]/20 flex items-center justify-center mx-auto mb-4 shadow-sm">
+                  <Store className="w-8 h-8" />
+                </div>
+              );
+            })()}
+
+            <span className="text-[10px] font-black tracking-widest uppercase px-3 py-1 rounded-full bg-red-50 text-[#6B0F1A] border border-red-200">
               Verified Resident Artisan
             </span>
-            
-            <h3 className="text-xl font-black text-white mt-3">
+
+            <h3 className="text-xl font-black text-neutral-900 mt-3">
               Is this who you want to buy from?
             </h3>
-            
-            <div className="bg-neutral-800/80 border border-neutral-700 rounded-2xl p-4 my-5 text-left">
-              <div className="text-lg font-black text-white">{pendingConfirmationTenant.tenant.tenant_name}</div>
-              <div className="text-xs font-bold text-emerald-400 uppercase tracking-wider mt-0.5">
+
+            <div className="bg-neutral-50 border border-neutral-200 rounded-2xl p-4 my-5 text-left">
+              <div className="text-lg font-black text-neutral-900">{pendingConfirmationTenant.tenant.tenant_name}</div>
+              <div className="text-xs font-bold text-[#6B0F1A] uppercase tracking-wider mt-0.5">
                 {pendingConfirmationTenant.tenant.category || 'Resident Merchant'}
               </div>
               {pendingConfirmationTenant.tenant.description && (
-                <p className="text-xs text-neutral-300 mt-2 line-clamp-2 leading-relaxed">
+                <p className="text-xs text-neutral-700 mt-2 line-clamp-2 leading-relaxed">
                   {pendingConfirmationTenant.tenant.description}
                 </p>
               )}
             </div>
 
-            <p className="text-xs text-neutral-400 mb-6">
-              You will enter {pendingConfirmationTenant.tenant.tenant_name}'s personal space with direct pricing, orders, and workshop gallery.
+            <p className="text-xs text-neutral-600 mb-6">
+              You will enter {pendingConfirmationTenant.tenant.tenant_name}&apos;s personal space to browse their work, products, and orders.
             </p>
 
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => handleConfirmTenant(false)}
-                className="py-3 px-4 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white font-bold text-xs rounded-xl transition-colors"
+                className="py-3 px-4 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-300 font-bold text-xs rounded-xl transition-colors"
               >
                 No, Go Back
               </button>
               <button
                 onClick={() => handleConfirmTenant(true)}
-                className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5"
+                className="py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
                 Yes, Enter Space
@@ -760,11 +955,11 @@ export default function HubTenant({
         </div>
       )}
 
-      {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-neutral-900 border border-emerald-500/30 p-6 rounded-3xl shadow-xl">
-        <div className="flex items-center gap-4">
+      {/* HEADER SECTION (responsive so title never runs off phone screen) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-neutral-200 p-4 sm:p-6 rounded-3xl shadow-sm">
+        <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
           {(selectedTenant || onBack) && (
-            <button 
+            <button
               onClick={() => {
                 if (selectedTenant) {
                   setSelectedTenant(null);
@@ -773,62 +968,72 @@ export default function HubTenant({
                   onBack();
                 }
               }}
-              className="p-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition-colors"
+              className="p-2 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border border-neutral-200 transition-colors flex-shrink-0"
               title="Go Back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-            <Store className="w-7 h-7" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+          {(() => {
+            const logo = selectedTenant ? getTenantLogo(selectedTenant) : null;
+            return logo ? (
+              <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-2xl overflow-hidden flex items-center justify-center flex-shrink-0 shadow-sm ${logo.containerClass}`}>
+                <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
+              </div>
+            ) : (
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-[#6B0F1A]/10 border border-[#6B0F1A]/20 flex items-center justify-center text-[#6B0F1A] flex-shrink-0">
+                <Store className="w-5 h-5 sm:w-6 sm:h-6" />
+              </div>
+            );
+          })()}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-black tracking-widest uppercase px-2 py-0.5 rounded-full bg-red-50 text-[#6B0F1A] border border-red-200">
                 Mini-Storefronts
               </span>
-              <h2 className="text-2xl font-black text-white tracking-tight">HubTenant</h2>
+              <h2 className="text-lg sm:text-2xl font-black text-neutral-900 tracking-tight break-words">
+                {selectedTenant ? selectedTenant.tenant_name : 'HubTenant'}
+              </h2>
             </div>
-            <p className="text-neutral-400 text-sm mt-0.5">
-              {selectedTenant 
-                ? `${selectedTenant.tenant_name}'s Personal Space · ${selectedTenant.category || 'Artisan'}`
-                : "Independent youth businesses selling as tenants in Jotra's digital storefront."}
+            <p className="text-neutral-600 text-xs sm:text-sm mt-0.5 break-words">
+              {selectedTenant
+                ? `${selectedTenant.category || 'Resident Artisan'} · ${BUSINESS_NAME}`
+                : `Independent businesses selling as tenants in ${BUSINESS_NAME}'s digital storefront.`}
             </p>
           </div>
         </div>
 
-        {/* Manager Mode Button & Refresh */}
-        <div className="flex items-center gap-3">
+        {/* Manager Mode Button (hidden from customers; shown only to signed-in manager) & Refresh */}
+        <div className="flex items-center gap-2 flex-shrink-0">
           {isManagerMode ? (
             <>
               <button
                 onClick={handleLockManagerHub}
-                className="px-3.5 py-2.5 bg-red-600/20 hover:bg-red-600/30 border border-red-500/40 text-red-400 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5"
+                className="px-3 py-2 bg-red-700 hover:bg-red-800 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5"
                 title="Lock Manager Hub"
               >
                 <Lock className="w-3.5 h-3.5" /> Lock
               </button>
               <button
                 onClick={() => setIsManagerMode(false)}
-                className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-2"
+                className="px-3 py-2 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 text-xs font-bold rounded-xl transition-colors"
               >
                 ← Tenant View
               </button>
             </>
           ) : (
-            /* Hide the Manager Hub button from tenants who are logged into their own space. Tenants must never see it. */
-            !isTenantAuthenticated && (
+            isSignedInManager && (
               <button
                 onClick={handleOpenManagerHubClick}
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl transition-all shadow-md shadow-emerald-600/20 flex items-center gap-2"
+                className="px-3.5 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white text-xs font-black rounded-xl transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap"
               >
-                <ShieldCheck className="w-3.5 h-3.5" /> Manager Hub
+                <ShieldCheck className="w-3.5 h-3.5" /> {isMaster ? 'Master Hub' : 'Manager Hub'}
               </button>
             )
           )}
           <button
-            onClick={loadTenants}
-            className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl transition-colors"
+            onClick={() => loadTenants(true)}
+            className="p-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border border-neutral-200 rounded-xl transition-colors"
             title="Refresh"
           >
             <RefreshCw className="w-4 h-4" />
@@ -838,13 +1043,13 @@ export default function HubTenant({
 
       {/* "This space was not found" message when opened with invalid ?tenant=CODE */}
       {tenantNotFound && !selectedTenant && !isManagerMode && (
-        <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-8 max-w-md mx-auto text-center space-y-4 my-8 shadow-2xl animate-in fade-in duration-200">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center mx-auto mb-2">
+        <div className="bg-white border border-neutral-200 rounded-3xl p-8 max-w-md mx-auto text-center space-y-4 my-8 shadow-lg animate-in fade-in duration-200">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 text-[#6B0F1A] border border-red-200 flex items-center justify-center mx-auto mb-2">
             <AlertCircle className="w-8 h-8" />
           </div>
-          <h3 className="text-xl font-black text-white">This space was not found</h3>
-          <p className="text-xs text-neutral-400 leading-relaxed">
-            The resident storefront link you opened (<span className="text-amber-400 font-mono font-bold">{tenantNotFound}</span>) does not match any active tenant on Jotra Interiors.
+          <h3 className="text-xl font-black text-neutral-900">This space was not found</h3>
+          <p className="text-xs text-neutral-600 leading-relaxed">
+            The resident storefront link you opened (<span className="text-[#6B0F1A] font-mono font-bold">{tenantNotFound}</span>) does not match any active tenant on {BUSINESS_NAME}.
           </p>
           <div className="pt-2 space-y-2.5">
             <button
@@ -852,13 +1057,16 @@ export default function HubTenant({
                 if (onGoToShowroom) onGoToShowroom();
                 else if (onBack) onBack();
               }}
-              className="w-full py-3 px-4 bg-white hover:bg-neutral-100 text-neutral-950 font-black text-xs rounded-xl shadow-lg transition-all"
+              className="w-full py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-md transition-all"
             >
-              Go to Jotra Interiors Showroom →
+              ENTER JOTRA INTERIOR SHOWROOM
             </button>
             <button
-              onClick={() => setTenantNotFound(null)}
-              className="w-full py-2.5 px-4 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold text-xs rounded-xl transition-colors"
+              onClick={() => {
+                setTenantNotFound(null);
+                loadTenants(true);
+              }}
+              className="w-full py-2.5 px-4 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 font-bold text-xs rounded-xl transition-colors"
             >
               Browse All Resident Tenants
             </button>
@@ -871,184 +1079,276 @@ export default function HubTenant({
       {/* ========================================================================= */}
       {!selectedTenant && !isManagerMode && !tenantNotFound && (
         <div className="space-y-6">
-          {/* Top Bar: Search & Enter by ID box */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2 relative">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input 
-                type="text"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Search resident artisans, welding, electricals..."
-                className="w-full bg-neutral-900 border border-neutral-800 rounded-2xl pl-10 pr-4 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 shadow-md"
-              />
-            </div>
-
-            {/* Enter by Code / ID Box */}
-            <form onSubmit={handleEnterByCode} className="flex gap-2">
-              <input 
-                type="text"
-                value={enterCode}
-                onChange={e => {
-                  setEnterCode(e.target.value.toUpperCase());
-                  setEnterCodeError('');
-                }}
-                placeholder="Enter Code (e.g. SHEDRACK01)"
-                className="flex-1 bg-neutral-900 border border-neutral-800 rounded-2xl px-4 py-3 text-xs font-mono font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 uppercase tracking-wider shadow-md"
-              />
-              <button 
-                type="submit"
-                className="px-4 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-2xl transition-all shadow-md shadow-emerald-600/20 whitespace-nowrap"
-              >
-                Enter
-              </button>
-            </form>
-          </div>
-
-          {enterCodeError && (
-            <div className="p-3 bg-red-500/15 border border-red-500/30 text-red-400 rounded-2xl text-xs font-bold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4" /> {enterCodeError}
-            </div>
-          )}
-
-          {/* Tenants Grid */}
-          {loading ? (
-            <div className="p-16 text-center text-neutral-400 font-bold">
-              Loading resident storefronts...
-            </div>
-          ) : filteredTenants.length === 0 ? (
-            <div className="p-16 text-center bg-neutral-900/40 border border-neutral-800 rounded-3xl">
-              <Store className="w-12 h-12 text-neutral-600 mx-auto mb-3" />
-              <p className="text-neutral-300 font-bold">No active tenants found.</p>
-              <p className="text-neutral-500 text-sm mt-1">Check back soon as new resident artisans join.</p>
+          {/* If resolving a direct ?tenant=CODE link, show minimal spinner without "Loading resident storefronts..." */}
+          {resolvingInitialTenant ? (
+            <div className="bg-white border border-neutral-200 rounded-3xl p-10 text-center text-neutral-700 font-bold text-sm shadow-sm">
+              Opening storefront…
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredTenants.map(tenant => {
-                const photosCount = Array.isArray(tenant.photos) ? tenant.photos.filter(Boolean).length : 0;
-                return (
-                  <div
-                    key={tenant.id}
-                    onClick={() => setPendingConfirmationTenant({ tenant, source: 'discovery' })}
-                    className="group bg-neutral-900 border border-neutral-800 hover:border-emerald-500/50 rounded-3xl p-6 transition-all duration-200 hover:-translate-y-1 shadow-lg hover:shadow-emerald-500/5 flex flex-col justify-between cursor-pointer"
+            <>
+              {/* Top Bar: Search & Enter by ID box */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2 relative">
+                  <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search resident artisans, welding, electricals..."
+                    className="w-full bg-white border border-neutral-300 rounded-2xl pl-10 pr-4 py-3 text-sm text-neutral-900 placeholder-neutral-500 focus:outline-none focus:border-[#6B0F1A] shadow-sm"
+                  />
+                </div>
+
+                {/* Enter by Code / ID Box */}
+                <form onSubmit={handleEnterByCode} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={enterCode}
+                    onChange={e => {
+                      setEnterCode(e.target.value.toUpperCase());
+                      setEnterCodeError('');
+                    }}
+                    placeholder="Enter Code (e.g. RUERACK)"
+                    className="flex-1 bg-white border border-neutral-300 rounded-2xl px-4 py-3 text-xs font-mono font-bold text-neutral-900 placeholder-neutral-500 focus:outline-none focus:border-[#6B0F1A] uppercase tracking-wider shadow-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-3 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-2xl transition-all shadow-sm whitespace-nowrap"
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-4 mb-4">
-                        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center text-white text-xl font-black shadow-md border border-white/10">
-                          {tenant.tenant_name.charAt(0)}
+                    Enter
+                  </button>
+                </form>
+              </div>
+
+              {enterCodeError && (
+                <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4" /> {enterCodeError}
+                </div>
+              )}
+
+              {/* Tenants Grid */}
+              {loading && filteredTenants.length === 0 ? (
+                <div className="p-12 text-center bg-white border border-neutral-200 rounded-3xl text-neutral-600 font-bold text-sm">
+                  Loading storefronts…
+                </div>
+              ) : filteredTenants.length === 0 ? (
+                <div className="p-16 text-center bg-white border border-neutral-200 rounded-3xl">
+                  <Store className="w-12 h-12 text-neutral-400 mx-auto mb-3" />
+                  <p className="text-neutral-800 font-bold">No active tenants found.</p>
+                  <p className="text-neutral-500 text-sm mt-1">Check back soon as new resident artisans join.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {filteredTenants.map(tenant => {
+                    const photosCount = Array.isArray(tenant.photos)
+                      ? tenant.photos.filter((u) => typeof u === 'string' && u.trim().length > 0).length
+                      : 0;
+                    return (
+                      <div
+                        key={tenant.id}
+                        onClick={() => setPendingConfirmationTenant({ tenant, source: 'discovery' })}
+                        className="group bg-white border border-neutral-200 hover:border-[#6B0F1A] rounded-3xl p-6 transition-all duration-200 hover:-translate-y-1 shadow-sm flex flex-col justify-between cursor-pointer"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-4 mb-4">
+                            {(() => {
+                              const logo = getTenantLogo(tenant);
+                              return logo ? (
+                                <div className={`w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center shadow-sm flex-shrink-0 ${logo.containerClass}`}>
+                                  <img src={logo.src} alt={logo.alt} className={logo.imgClass} loading="lazy" />
+                                </div>
+                              ) : (
+                                <div className="w-14 h-14 rounded-2xl bg-[#6B0F1A] flex items-center justify-center text-white text-xl font-black shadow-sm flex-shrink-0">
+                                  {tenant.tenant_name.charAt(0)}
+                                </div>
+                              );
+                            })()}
+                            {tenant.referral_code && (
+                              <span className="text-[11px] font-mono font-bold tracking-wider px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-800 border border-neutral-300">
+                                {tenant.referral_code}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="text-xl font-black text-neutral-900 group-hover:text-[#6B0F1A] transition-colors">
+                            {tenant.tenant_name}
+                          </h3>
+                          {tenant.category && (
+                            <p className="text-xs font-bold text-[#6B0F1A] uppercase tracking-wider mt-1">
+                              {tenant.category}
+                            </p>
+                          )}
+                          {tenant.description && (
+                            <p className="text-sm text-neutral-600 mt-3 line-clamp-3 leading-relaxed">
+                              {tenant.description}
+                            </p>
+                          )}
                         </div>
-                        {tenant.referral_code && (
-                          <span className="text-[11px] font-mono font-bold tracking-wider px-2.5 py-1 rounded-lg bg-emerald-950/80 text-emerald-300 border border-emerald-800/60">
-                            {tenant.referral_code}
+
+                        <div className="pt-5 mt-4 border-t border-neutral-200 flex items-center justify-between">
+                          <span className="text-xs text-[#6B0F1A] font-black flex items-center gap-1.5">
+                            Enter Mini-Storefront →
                           </span>
-                        )}
+                          {photosCount > 0 && (
+                            <span className="text-[11px] font-bold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded-md border border-neutral-200">
+                              {photosCount} {photosCount === 1 ? 'Photo' : 'Photos'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-
-                      <h3 className="text-xl font-black text-white group-hover:text-emerald-400 transition-colors">
-                        {tenant.tenant_name}
-                      </h3>
-                      {tenant.category && (
-                        <p className="text-xs font-bold text-emerald-400 uppercase tracking-wider mt-1">
-                          {tenant.category}
-                        </p>
-                      )}
-                      {tenant.description && (
-                        <p className="text-sm text-neutral-400 mt-3 line-clamp-3 leading-relaxed">
-                          {tenant.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="pt-6 mt-4 border-t border-neutral-800/80 flex items-center justify-between">
-                      <span className="text-xs text-neutral-400 font-bold group-hover:text-neutral-200 flex items-center gap-1.5 transition-colors">
-                        Enter Mini-Storefront →
-                      </span>
-                      <span className="text-[11px] font-bold text-emerald-400/80 bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                        30 Gallery Slots
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* VIEW B: TENANT MINI-SPACE (Space Header, Tabs: Gallery, Products, Admin) */}
+      {/* VIEW B: TENANT MINI-SPACE (White Jotra Banner, Header, Tabs) */}
       {/* ========================================================================= */}
       {selectedTenant && !isManagerMode && (
-        <div className="space-y-6">
-          {/* GENTLE WAY INTO JOTRA INTERIORS SHOWROOM */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-neutral-900 border border-emerald-500/30 p-4 rounded-3xl shadow-lg">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center flex-shrink-0">
-                <Store className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white">
-                  You are exploring {selectedTenant.tenant_name}&apos;s Storefront
+        <div className="space-y-5">
+          {/* WHITE JOTRA INTERIOR BANNER WITH LOGO, 3 PRODUCT PICTURES & SHOWROOM BUTTON */}
+          <div className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 shadow-md space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={JOTRA_LOGO_SRC}
+                  alt="Jotra Interior logo"
+                  width={56}
+                  height={56}
+                  className="w-14 h-14 rounded-xl object-contain bg-white flex-shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-base font-black text-[#6B0F1A] leading-tight">
+                    {BUSINESS_NAME}
+                  </div>
+                  <div className="text-[11px] sm:text-xs text-neutral-600 leading-snug">
+                    {BUSINESS_TAGLINE}
+                  </div>
                 </div>
-                <div className="text-[11px] text-neutral-400">
-                  Ready to browse Jotra&apos;s full furnishings, doors, ceilings & gates?
-                </div>
               </div>
+
+              <button
+                onClick={() => {
+                  if (onGoToShowroom) onGoToShowroom();
+                  else if (onBack) onBack();
+                }}
+                className="w-full sm:w-auto px-4 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-sm transition-colors text-center whitespace-nowrap flex-shrink-0"
+              >
+                ENTER JOTRA INTERIOR SHOWROOM
+              </button>
             </div>
-            <button
-              onClick={() => {
-                if (onGoToShowroom) onGoToShowroom();
-                else if (onBack) onBack();
-              }}
-              className="px-4 py-2.5 bg-white hover:bg-neutral-100 text-neutral-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
-            >
-              Visit Jotra Interiors Showroom →
-            </button>
+
+            {bannerProducts.length > 0 && (
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
+                {bannerProducts.slice(0, 3).map((item) => (
+                  <div
+                    key={item.id}
+                    className="aspect-[4/3] rounded-xl overflow-hidden bg-neutral-100 border border-neutral-200"
+                  >
+                    <img
+                      src={item.imageUrl}
+                      alt={item.name}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Tenant Space Header Card */}
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 md:p-8 shadow-xl">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div className="flex items-start gap-5">
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center text-white text-3xl font-black shadow-xl border border-white/10 flex-shrink-0">
-                  {selectedTenant.tenant_name.charAt(0)}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+          <div className="bg-white border border-neutral-200 rounded-3xl p-5 sm:p-8 shadow-sm">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="flex items-start gap-4 min-w-0">
+                {(() => {
+                  const logo = getTenantLogo(selectedTenant);
+                  return logo ? (
+                    <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden flex items-center justify-center shadow-md flex-shrink-0 ${logo.containerClass}`}>
+                      <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
+                    </div>
+                  ) : (
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#6B0F1A] flex items-center justify-center text-white text-2xl sm:text-3xl font-black shadow-md flex-shrink-0">
+                      {selectedTenant.tenant_name.charAt(0)}
+                    </div>
+                  );
+                })()}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-red-50 text-[#6B0F1A] border border-red-200">
                       Resident Mini-Storefront
                     </span>
-                    <span className="text-[10px] font-mono font-bold tracking-wider px-2 py-0.5 rounded-md bg-neutral-800 text-neutral-300">
-                      {selectedTenant.referral_code}
-                    </span>
                   </div>
-                  <h2 className="text-3xl font-black text-white mt-1.5">{selectedTenant.tenant_name}</h2>
+                  <h2 className="text-2xl sm:text-3xl font-black text-neutral-900 mt-1.5 break-words">
+                    {selectedTenant.tenant_name}
+                  </h2>
                   {selectedTenant.category && (
-                    <p className="text-xs font-bold text-emerald-400 uppercase tracking-wider">{selectedTenant.category}</p>
+                    <p className="text-xs font-bold text-[#6B0F1A] uppercase tracking-wider">
+                      {selectedTenant.category}
+                    </p>
                   )}
                   {selectedTenant.description && (
-                    <p className="text-sm text-neutral-300 mt-2 max-w-2xl leading-relaxed">{selectedTenant.description}</p>
+                    <p className="text-sm text-neutral-700 mt-2 max-w-2xl leading-relaxed">
+                      {selectedTenant.description}
+                    </p>
+                  )}
+
+                  {/* Referral Code with Copy button */}
+                  {selectedTenant.referral_code && (
+                    <div className="mt-3 inline-flex flex-wrap items-center gap-2 bg-neutral-100 border border-neutral-300 rounded-xl px-3 py-1.5">
+                      <span className="text-[11px] font-bold text-neutral-600 uppercase tracking-wider">
+                        Referral Code:
+                      </span>
+                      <span className="font-mono text-xs sm:text-sm font-black text-neutral-900 tracking-wider select-all">
+                        {selectedTenant.referral_code}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(selectedTenant.referral_code);
+                          setReferralCopied(true);
+                          setTimeout(() => setReferralCopied(false), 2500);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors flex items-center gap-1 ${
+                          referralCopied
+                            ? 'bg-red-800 text-white'
+                            : 'bg-[#6B0F1A] hover:bg-[#801420] text-white'
+                        }`}
+                      >
+                        {referralCopied ? (
+                          <>
+                            <Check className="w-3 h-3" /> Copied
+                          </>
+                        ) : (
+                          'Copy'
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
 
-              {/* Actions & Contact */}
-              <div className="flex flex-wrap md:flex-col gap-2.5 justify-end">
+              {/* Actions & Tenant's own Contact (stays inside tenant's page only) */}
+              <div className="flex flex-wrap md:flex-col gap-2.5 justify-end flex-shrink-0">
                 {selectedTenant.contact_info?.whatsapp && (
                   <a
                     href={`https://wa.me/${selectedTenant.contact_info.whatsapp.replace(/[^0-9]/g, '')}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
+                    className="px-4 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-bold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
-                    WhatsApp
+                    WhatsApp {selectedTenant.tenant_name}
                   </a>
                 )}
                 {selectedTenant.contact_info?.phone && (
                   <a
                     href={`tel:${selectedTenant.contact_info.phone}`}
-                    className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-xs rounded-xl transition-all border border-neutral-700 flex items-center justify-center gap-2"
+                    className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2"
                   >
                     <Phone className="w-3.5 h-3.5" />
                     Call Tenant
@@ -1059,42 +1359,42 @@ export default function HubTenant({
                     setLinkModalTenant(selectedTenant);
                     setIsLinkCopied(false);
                   }}
-                  className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-xs rounded-xl transition-all border border-neutral-700 flex items-center justify-center gap-2"
+                  className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <Link2 className="w-3.5 h-3.5 text-[#6B0F1A]" />
                   Get Link
                 </button>
               </div>
             </div>
 
             {/* Navigation Tabs */}
-            <div className="flex items-center gap-2 mt-8 pt-6 border-t border-neutral-800">
+            <div className="flex flex-wrap items-center gap-2 mt-6 pt-5 border-t border-neutral-200">
               <button
                 onClick={() => setActiveTab('gallery')}
-                className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
+                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
                   activeTab === 'gallery'
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                    : 'bg-neutral-800/80 text-neutral-400 hover:text-white'
+                    ? 'bg-[#6B0F1A] text-white shadow-sm'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
                 }`}
               >
-                <ImageIcon className="w-3.5 h-3.5" /> My Gallery (30 Slots)
+                <ImageIcon className="w-3.5 h-3.5" /> Gallery
               </button>
               <button
                 onClick={() => setActiveTab('products')}
-                className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
+                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
                   activeTab === 'products'
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                    : 'bg-neutral-800/80 text-neutral-400 hover:text-white'
+                    ? 'bg-[#6B0F1A] text-white shadow-sm'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" /> My Products ({tenantProducts.length})
+                <ShoppingBag className="w-3.5 h-3.5" /> Products ({tenantProducts.length})
               </button>
               <button
                 onClick={() => setActiveTab('admin')}
-                className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ml-auto ${
+                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ml-auto ${
                   activeTab === 'admin'
-                    ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
-                    : 'bg-neutral-800/80 text-neutral-400 hover:text-white'
+                    ? 'bg-red-800 text-white shadow-sm'
+                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
                 }`}
               >
                 <Lock className="w-3.5 h-3.5" />
@@ -1103,93 +1403,112 @@ export default function HubTenant({
             </div>
           </div>
 
-          {/* TAB 1: MY GALLERY (30 Slots) */}
-          {activeTab === 'gallery' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between bg-neutral-900 border border-neutral-800 px-6 py-4 rounded-2xl">
-                <div>
-                  <h3 className="text-base font-black text-white flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-emerald-400" />
-                    Workshop & Showcase Gallery
-                  </h3>
-                  <p className="text-xs text-neutral-400 mt-0.5">
-                    Tap any photo for full-screen view. {isTenantAuthenticated ? 'As the owner, you can replace any slot with your own work.' : 'Browse the visual showcase.'}
-                  </p>
-                </div>
-                <div className="text-xs font-bold text-neutral-400">
-                  <span className="text-emerald-400">30</span> Slots Total
-                </div>
-              </div>
+          {/* TAB 1: REAL TENANT GALLERY ONLY (No stock photos, no empty slots, no slot labels) */}
+          {activeTab === 'gallery' && (() => {
+            const realPhotos = (Array.isArray(selectedTenant.photos) ? selectedTenant.photos : [])
+              .map((url, originalIndex) => ({
+                url: typeof url === 'string' ? url.trim() : '',
+                originalIndex,
+              }))
+              .filter((entry) => entry.url.length > 0);
+            const nextEmptyIndex = (() => {
+              const arr = Array.isArray(selectedTenant.photos) ? selectedTenant.photos : [];
+              const emptyIdx = arr.findIndex((u) => !u || !String(u).trim());
+              return emptyIdx !== -1 ? emptyIdx : arr.length;
+            })();
 
-              {/* 30 Slots Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-3">
-                {Array.from({ length: 30 }).map((_, slotIdx) => {
-                  const uploadedUrl = selectedTenant.photos?.[slotIdx];
-                  const imageUrl = uploadedUrl || PLACEHOLDER_IMAGES[slotIdx % PLACEHOLDER_IMAGES.length];
-                  const isUploaded = Boolean(uploadedUrl);
-
-                  return (
-                    <div 
-                      key={slotIdx}
-                      className="group relative aspect-square bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-md hover:border-emerald-500/60 transition-all flex flex-col justify-between"
-                    >
-                      <img 
-                        src={imageUrl} 
-                        alt={`Slot ${slotIdx + 1}`}
-                        onClick={() => setLightboxImage(imageUrl)}
-                        className="w-full h-full object-cover cursor-pointer group-hover:scale-105 transition-transform duration-300"
-                        loading="lazy"
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 px-5 py-4 rounded-2xl shadow-sm">
+                  <div>
+                    <h3 className="text-base font-black text-neutral-900 flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-[#6B0F1A]" />
+                      Work Gallery
+                    </h3>
+                    <p className="text-xs text-neutral-600 mt-0.5">
+                      {realPhotos.length > 0
+                        ? 'Tap any photo for full-screen view.'
+                        : 'Photos added by this business appear here.'}
+                    </p>
+                  </div>
+                  {(isTenantAuthenticated || isSignedInManager) && (
+                    <label className="cursor-pointer px-3.5 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5">
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingSlotIndex === nextEmptyIndex ? 'Uploading...' : 'Add Photo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingSlotIndex !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleSlotPhotoUpload(nextEmptyIndex, file);
+                        }}
+                        className="hidden"
                       />
+                    </label>
+                  )}
+                </div>
 
-                      {/* Slot Number Badge */}
-                      <span className="absolute top-2 left-2 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/70 text-white backdrop-blur-sm pointer-events-none">
-                        #{slotIdx + 1}
-                      </span>
+                {realPhotos.length === 0 ? (
+                  <div className="bg-white border border-neutral-200 rounded-3xl p-12 text-center shadow-sm">
+                    <ImageIcon className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
+                    <p className="text-sm font-bold text-neutral-800">No gallery photos added yet.</p>
+                    <p className="text-xs text-neutral-500 mt-1">
+                      Only real photos uploaded by {selectedTenant.tenant_name} are displayed here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+                    {realPhotos.map(({ url, originalIndex }) => (
+                      <div
+                        key={`${originalIndex}-${url}`}
+                        className="group relative aspect-square bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-sm hover:border-[#6B0F1A] transition-all"
+                      >
+                        <img
+                          src={url}
+                          alt={`${selectedTenant.tenant_name} work`}
+                          onClick={() => setLightboxImage(url)}
+                          className="w-full h-full object-cover cursor-pointer group-hover:scale-105 transition-transform duration-300"
+                          loading="lazy"
+                        />
 
-                      {/* Custom Upload Tag */}
-                      {isUploaded && (
-                        <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-600/90 text-white shadow pointer-events-none">
-                          Custom
-                        </span>
-                      )}
-
-                      {/* Upload Button for Authenticated Tenant */}
-                      {isTenantAuthenticated && (
-                        <div className="absolute inset-x-2 bottom-2">
-                          <label className="cursor-pointer w-full py-1.5 px-2 bg-black/80 hover:bg-emerald-600 text-white text-[11px] font-bold rounded-xl transition-all backdrop-blur-sm flex items-center justify-center gap-1 shadow-lg border border-white/10">
-                            <Upload className="w-3 h-3" />
-                            {uploadingSlotIndex === slotIdx ? 'Uploading...' : 'Replace'}
-                            <input 
-                              type="file"
-                              accept="image/*"
-                              disabled={uploadingSlotIndex === slotIdx}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleSlotPhotoUpload(slotIdx, file);
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        {(isTenantAuthenticated || isSignedInManager) && (
+                          <div className="absolute inset-x-2 bottom-2">
+                            <label className="cursor-pointer w-full py-1.5 px-2 bg-white/95 hover:bg-[#6B0F1A] text-neutral-900 hover:text-white text-[11px] font-bold rounded-xl transition-all flex items-center justify-center gap-1 shadow border border-neutral-200">
+                              <Upload className="w-3 h-3" />
+                              {uploadingSlotIndex === originalIndex ? 'Uploading...' : 'Replace'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingSlotIndex === originalIndex}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleSlotPhotoUpload(originalIndex, file);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
-          {/* TAB 2: MY PRODUCTS (Customer Ordering with decimal quantities, delivery & snapshots) */}
+          {/* TAB 2: PRODUCTS */}
           {activeTab === 'products' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between bg-neutral-900 border border-neutral-800 px-6 py-4 rounded-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 px-5 py-4 rounded-2xl shadow-sm">
                 <div>
-                  <h3 className="text-base font-black text-white flex items-center gap-2">
-                    <ShoppingBag className="w-4 h-4 text-emerald-400" />
-                    Available Products & Services
+                  <h3 className="text-base font-black text-neutral-900 flex items-center gap-2">
+                    <ShoppingBag className="w-4 h-4 text-[#6B0F1A]" />
+                    Available Products &amp; Services
                   </h3>
-                  <p className="text-xs text-neutral-400 mt-0.5">
-                    Order directly with custom quantities, delivery to your site or workshop pickup
+                  <p className="text-xs text-neutral-600 mt-0.5">
+                    Order directly with custom quantities, site delivery or pickup
                   </p>
                 </div>
                 {isTenantAuthenticated && (
@@ -1204,7 +1523,7 @@ export default function HubTenant({
                         in_stock: true
                       });
                     }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
+                    className="px-4 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Product
                   </button>
@@ -1212,88 +1531,83 @@ export default function HubTenant({
               </div>
 
               {tenantProducts.length === 0 ? (
-                <div className="p-16 text-center bg-neutral-900/40 border border-neutral-800 rounded-3xl">
-                  <PackageCheck className="w-12 h-12 text-neutral-600 mx-auto mb-3" />
-                  <p className="text-neutral-300 font-bold">No products currently listed.</p>
+                <div className="p-16 text-center bg-white border border-neutral-200 rounded-3xl shadow-sm">
+                  <PackageCheck className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
+                  <p className="text-neutral-800 font-bold">No products currently listed.</p>
                   <p className="text-neutral-500 text-sm mt-1">
-                    {isTenantAuthenticated 
-                      ? 'Click "Add Product" above to list your first item.' 
-                      : 'Please contact the tenant via WhatsApp or phone for custom quotes.'}
+                    {isTenantAuthenticated
+                      ? 'Click "Add Product" above to list your first item.'
+                      : 'Please contact the tenant via WhatsApp or phone for details.'}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                  {tenantProducts.map(prod => {
-                    const priceDisplay = prod.price 
-                      ? `₦ ${Number(prod.price).toLocaleString()} per ${prod.unit}` 
-                      : 'Price on request';
-
-                    return (
-                      <div
-                        key={prod.id}
-                        className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 shadow-lg flex flex-col justify-between"
-                      >
-                        <div>
-                          {/* Product Image */}
-                          <div className="aspect-square bg-neutral-800 rounded-2xl overflow-hidden mb-4 relative">
-                            {prod.photo_url ? (
-                              <img src={prod.photo_url} alt={prod.product_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="w-full h-full flex flex-col items-center justify-center text-neutral-500 text-xs gap-2">
-                                <ShoppingBag className="w-8 h-8 opacity-40" />
-                                No product photo
-                              </div>
-                            )}
-                            <span className={`absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              prod.in_stock ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-red-500/20 text-red-400 border border-red-500/30'
-                            }`}>
-                              {prod.in_stock ? 'In Stock' : 'Out of Stock'}
-                            </span>
-                          </div>
-
-                          <h4 className="text-base font-black text-white leading-snug">{prod.product_name}</h4>
-                          <p className="text-sm font-black text-emerald-400 mt-1">{priceDisplay}</p>
-                          {prod.description && (
-                            <p className="text-xs text-neutral-400 mt-2 line-clamp-3 leading-relaxed">{prod.description}</p>
-                          )}
-                        </div>
-
-                        <div className="pt-4 mt-4 border-t border-neutral-800 flex items-center justify-between gap-2">
-                          {isTenantAuthenticated ? (
-                            <div className="flex items-center gap-2 w-full justify-end">
-                              <button
-                                onClick={() => setEditingProduct(prod)}
-                                className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-xl text-xs font-bold"
-                                title="Edit"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteProduct(prod.id!, prod.product_name)}
-                                className="p-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-xl text-xs font-bold"
-                                title="Delete"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+                  {tenantProducts.map(prod => (
+                    <div
+                      key={prod.id}
+                      className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col justify-between"
+                    >
+                      <div>
+                        {/* Product Image */}
+                        <div className="aspect-square bg-neutral-100 rounded-2xl overflow-hidden mb-4 relative border border-neutral-200">
+                          {prod.photo_url ? (
+                            <img src={prod.photo_url} alt={prod.product_name} className="w-full h-full object-cover" />
                           ) : (
-                            <button
-                              onClick={() => {
-                                setOrderingProduct(prod);
-                                setOrderQuantity('1');
-                                setOrderSuccess(false);
-                              }}
-                              disabled={!prod.in_stock}
-                              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5"
-                            >
-                              <ShoppingBag className="w-3.5 h-3.5" />
-                              {prod.in_stock ? 'Order Now' : 'Currently Unavailable'}
-                            </button>
+                            <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 text-xs gap-2">
+                              <ShoppingBag className="w-8 h-8 opacity-40" />
+                              No product photo
+                            </div>
                           )}
+                          <span className={`absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            prod.in_stock
+                              ? 'bg-white/95 text-[#6B0F1A] border-red-200'
+                              : 'bg-neutral-200 text-neutral-700 border-neutral-300'
+                          }`}>
+                            {prod.in_stock ? 'Available' : 'Unavailable'}
+                          </span>
                         </div>
+
+                        <h4 className="text-base font-black text-neutral-900 leading-snug">{prod.product_name}</h4>
+                        {prod.description && (
+                          <p className="text-xs text-neutral-600 mt-2 line-clamp-3 leading-relaxed">{prod.description}</p>
+                        )}
                       </div>
-                    );
-                  })}
+
+                      <div className="pt-4 mt-4 border-t border-neutral-200 flex items-center justify-between gap-2">
+                        {isTenantAuthenticated ? (
+                          <div className="flex items-center gap-2 w-full justify-end">
+                            <button
+                              onClick={() => setEditingProduct(prod)}
+                              className="p-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-xl text-xs font-bold border border-neutral-200"
+                              title="Edit"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteProduct(prod.id!, prod.product_name)}
+                              className="p-2 bg-red-50 hover:bg-red-100 text-red-800 rounded-xl text-xs font-bold border border-red-200"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setOrderingProduct(prod);
+                              setOrderQuantity('1');
+                              setOrderSuccess(false);
+                            }}
+                            disabled={!prod.in_stock}
+                            className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
+                          >
+                            <ShoppingBag className="w-3.5 h-3.5" />
+                            {prod.in_stock ? 'Request Order' : 'Currently Unavailable'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1303,29 +1617,30 @@ export default function HubTenant({
           {activeTab === 'admin' && (
             <div className="space-y-6">
               {!isTenantAuthenticated ? (
-                /* 4-digit PIN Authentication Form with 5-attempt lockout */
+                /* Tenant PIN Authentication Form (server-side jotra_tenant_login) */
                 <div className="max-w-md mx-auto bg-neutral-900 border border-neutral-800 rounded-3xl p-8 shadow-2xl text-center">
-                  <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto mb-4">
+                  <div className="w-16 h-16 rounded-2xl bg-red-900/25 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto mb-4">
                     <KeyRound className="w-8 h-8" />
                   </div>
                   <h3 className="text-xl font-black text-white">Owner Access</h3>
                   <p className="text-xs text-neutral-400 mt-1 mb-6">
-                    Enter your private 4-digit PIN to manage {selectedTenant.tenant_name}'s gallery, products, orders, earnings and proof page.
+                    Enter your tenant PIN (4 to 12 digits) to manage {selectedTenant.tenant_name}&apos;s gallery, products, orders, earnings and proof page.
                   </p>
 
                   <form onSubmit={handleTenantLogin} className="space-y-4">
                     <div>
                       <input 
                         type="password"
-                        maxLength={4}
+                        inputMode="numeric"
+                        maxLength={12}
                         value={pinInput}
                         onChange={e => {
                           setPinInput(e.target.value.replace(/[^0-9]/g, ''));
                           setPinError('');
                         }}
-                        placeholder="••••"
+                        placeholder="4 to 12 digits"
                         disabled={Boolean(lockoutUntil && Date.now() < lockoutUntil)}
-                        className="w-48 mx-auto bg-neutral-800 border border-neutral-700 rounded-2xl px-4 py-3 text-center text-2xl tracking-[0.6em] font-mono text-white focus:outline-none focus:border-emerald-500 shadow-inner"
+                        className="w-56 mx-auto bg-neutral-800 border border-neutral-700 rounded-2xl px-4 py-3 text-center text-xl tracking-[0.35em] font-mono text-white focus:outline-none focus:border-red-500 shadow-inner"
                       />
                     </div>
 
@@ -1336,17 +1651,17 @@ export default function HubTenant({
                     )}
 
                     {lockoutUntil && Date.now() < lockoutUntil && (
-                      <div className="text-xs text-amber-400 font-bold">
+                      <div className="text-xs text-red-300 font-bold">
                         Lockout active: {remainingLockoutSecs} seconds remaining
                       </div>
                     )}
 
                     <button
                       type="submit"
-                      disabled={Boolean(lockoutUntil && Date.now() < lockoutUntil)}
-                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-black text-xs rounded-xl shadow-lg shadow-emerald-600/20 transition-all"
+                      disabled={pinSubmitting || Boolean(lockoutUntil && Date.now() < lockoutUntil)}
+                      className="w-full py-3 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-40 text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25 transition-all"
                     >
-                      Unlock Tenant Space
+                      {pinSubmitting ? 'Signing in...' : 'Unlock Tenant Space'}
                     </button>
                   </form>
                 </div>
@@ -1355,7 +1670,7 @@ export default function HubTenant({
                 <div className="space-y-8">
                   <div className="flex items-center justify-between bg-neutral-900 border border-neutral-800 px-6 py-4 rounded-2xl flex-wrap gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-xl bg-red-900/30 text-red-300 flex items-center justify-center">
                         <CheckCircle className="w-6 h-6" />
                       </div>
                       <div>
@@ -1369,7 +1684,7 @@ export default function HubTenant({
                           setLinkModalTenant(selectedTenant);
                           setIsLinkCopied(false);
                         }}
-                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5"
+                        className="px-3.5 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-1.5"
                       >
                         <Link2 className="w-3.5 h-3.5" />
                         Get Link
@@ -1390,7 +1705,7 @@ export default function HubTenant({
                       onClick={() => setOwnerSubTab('dashboard')}
                       className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
                         ownerSubTab === 'dashboard'
-                          ? 'bg-emerald-600 text-white shadow-md'
+                          ? 'bg-[#6B0F1A] text-white shadow-md'
                           : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
                       }`}
                     >
@@ -1401,7 +1716,7 @@ export default function HubTenant({
                       onClick={() => setOwnerSubTab('proof')}
                       className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
                         ownerSubTab === 'proof'
-                          ? 'bg-emerald-600 text-white shadow-md'
+                          ? 'bg-[#6B0F1A] text-white shadow-md'
                           : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white'
                       }`}
                     >
@@ -1418,7 +1733,7 @@ export default function HubTenant({
                     <div className="flex items-center justify-between mb-4">
                       <div>
                         <h4 className="text-lg font-black text-white flex items-center gap-2">
-                          <PackageCheck className="w-5 h-5 text-emerald-400" />
+                          <PackageCheck className="w-5 h-5 text-red-300" />
                           My Orders ({tenantOrders.length})
                         </h4>
                         <p className="text-xs text-neutral-400 mt-0.5">
@@ -1451,7 +1766,7 @@ export default function HubTenant({
                                   {order.created_at ? new Date(order.created_at).toLocaleDateString() : '—'}
                                 </td>
                                 <td className="p-3 font-bold text-white">{order.product_name_snapshot}</td>
-                                <td className="p-3 font-mono font-bold text-emerald-400">
+                                <td className="p-3 font-mono font-bold text-red-300">
                                   {order.quantity} {order.unit_snapshot}
                                 </td>
                                 <td className="p-3 font-bold text-white">
@@ -1463,7 +1778,7 @@ export default function HubTenant({
                                 </td>
                                 <td className="p-3">
                                   {order.delivery_requested ? (
-                                    <span className="text-amber-400 flex items-center gap-1" title={order.delivery_address || ''}>
+                                    <span className="text-red-300 flex items-center gap-1" title={order.delivery_address || ''}>
                                       <Truck className="w-3.5 h-3.5" /> Address specified
                                     </span>
                                   ) : (
@@ -1472,9 +1787,9 @@ export default function HubTenant({
                                 </td>
                                 <td className="p-3">
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                    order.status === 'Completed' ? 'bg-emerald-500/20 text-emerald-400' :
+                                    order.status === 'Completed' ? 'bg-red-900/30 text-red-300' :
                                     order.status === 'Cancelled' ? 'bg-red-500/20 text-red-400' :
-                                    'bg-amber-500/20 text-amber-400'
+                                    'bg-red-900/30 text-red-300'
                                   }`}>
                                     {order.status}
                                   </span>
@@ -1506,7 +1821,7 @@ export default function HubTenant({
                     <div className="flex items-center justify-between mb-4">
                       <div>
                         <h4 className="text-lg font-black text-white flex items-center gap-2">
-                          <DollarSign className="w-5 h-5 text-emerald-400" />
+                          <DollarSign className="w-5 h-5 text-red-300" />
                           My Earnings & Commission Log
                         </h4>
                         <p className="text-xs text-neutral-400 mt-0.5">
@@ -1541,15 +1856,15 @@ export default function HubTenant({
                                 <td className="p-3 font-mono font-bold text-white">{comm.invoice_reference}</td>
                                 <td className="p-3 text-neutral-300">{comm.customer_name}</td>
                                 <td className="p-3 text-white font-mono">₦ {Number(comm.sale_amount).toLocaleString()}</td>
-                                <td className="p-3 text-emerald-400 font-bold">{comm.commission_rate_applied}%</td>
-                                <td className="p-3 font-bold font-mono text-emerald-400">
+                                <td className="p-3 text-red-300 font-bold">{comm.commission_rate_applied}%</td>
+                                <td className="p-3 font-bold font-mono text-red-300">
                                   ₦ {Number(comm.commission_amount).toLocaleString()}
                                 </td>
                                 <td className="p-3">
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                    comm.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' :
+                                    comm.status === 'Paid' ? 'bg-red-900/30 text-red-300' :
                                     comm.status === 'Reversed' ? 'bg-red-500/20 text-red-400' :
-                                    'bg-amber-500/20 text-amber-400'
+                                    'bg-red-900/30 text-red-300'
                                   }`}>
                                     {comm.status}
                                   </span>
@@ -1560,6 +1875,80 @@ export default function HubTenant({
                           </tbody>
                         </table>
                       </div>
+                    )}
+                  </div>
+
+                  {/* Section C: Change My Tenant PIN (jotra_change_tenant_pin) */}
+                  <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-xl">
+                    <h4 className="text-base font-black text-white flex items-center gap-2 mb-1">
+                      <KeyRound className="w-4 h-4 text-red-300" />
+                      Change My PIN
+                    </h4>
+                    <p className="text-xs text-neutral-400 mb-4">
+                      Digits only, 4 to 12 digits.
+                    </p>
+                    <form onSubmit={handleTenantChangePinSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                      <div>
+                        <label className="block text-[11px] font-bold text-neutral-400 mb-1">Current PIN *</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={12}
+                          required
+                          value={oldTenantPinInput}
+                          onChange={(e) => {
+                            setOldTenantPinInput(e.target.value.replace(/[^0-9]/g, ''));
+                            setChangeTenantPinError('');
+                            setChangeTenantPinSuccess('');
+                          }}
+                          className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-neutral-400 mb-1">New PIN *</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={12}
+                          required
+                          value={newTenantPinInput}
+                          onChange={(e) => {
+                            setNewTenantPinInput(e.target.value.replace(/[^0-9]/g, ''));
+                            setChangeTenantPinError('');
+                            setChangeTenantPinSuccess('');
+                          }}
+                          className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-neutral-400 mb-1">Confirm New PIN *</label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={12}
+                          required
+                          value={confirmTenantPinInput}
+                          onChange={(e) => {
+                            setConfirmTenantPinInput(e.target.value.replace(/[^0-9]/g, ''));
+                            setChangeTenantPinError('');
+                            setChangeTenantPinSuccess('');
+                          }}
+                          className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={changingTenantPin}
+                        className="py-2.5 px-4 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl"
+                      >
+                        {changingTenantPin ? 'Saving...' : 'Change PIN'}
+                      </button>
+                    </form>
+                    {changeTenantPinError && (
+                      <div className="mt-3 text-xs font-bold text-red-400">{changeTenantPinError}</div>
+                    )}
+                    {changeTenantPinSuccess && (
+                      <div className="mt-3 text-xs font-bold text-neutral-200">{changeTenantPinSuccess}</div>
                     )}
                   </div>
                     </>
@@ -1586,7 +1975,7 @@ export default function HubTenant({
 
             {orderSuccess ? (
               <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-4 border border-emerald-500/30">
+                <div className="w-16 h-16 rounded-2xl bg-red-900/30 text-red-300 flex items-center justify-center mx-auto mb-4 border border-red-500/30">
                   <Check className="w-8 h-8" />
                 </div>
                 <h3 className="text-xl font-black text-white">Order Placed Successfully!</h3>
@@ -1597,7 +1986,7 @@ export default function HubTenant({
             ) : (
               <div>
                 <h3 className="text-xl font-black text-white mb-1 flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-emerald-400" />
+                  <ShoppingBag className="w-5 h-5 text-red-300" />
                   Order Product
                 </h3>
                 <p className="text-xs text-neutral-400 mb-5">
@@ -1606,7 +1995,7 @@ export default function HubTenant({
 
                 <div className="bg-neutral-800/80 rounded-2xl p-4 mb-5 border border-neutral-700">
                   <div className="text-sm font-black text-white">{orderingProduct.product_name}</div>
-                  <div className="text-xs font-bold text-emerald-400 mt-0.5">
+                  <div className="text-xs font-bold text-red-300 mt-0.5">
                     {orderingProduct.price 
                       ? `₦ ${Number(orderingProduct.price).toLocaleString()} per ${orderingProduct.unit}` 
                       : 'Price on request'}
@@ -1626,15 +2015,15 @@ export default function HubTenant({
                       required
                       value={orderQuantity}
                       onChange={e => setOrderQuantity(e.target.value)}
-                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500 font-mono"
                     />
                   </div>
 
                   {/* Live Total Display */}
                   {orderingProduct.price && (
-                    <div className="p-3 bg-emerald-950/40 border border-emerald-800/60 rounded-xl flex items-center justify-between">
+                    <div className="p-3 bg-red-950/40 border border-red-800/60 rounded-xl flex items-center justify-between">
                       <span className="text-xs text-neutral-400 font-bold uppercase">Estimated Total:</span>
-                      <span className="text-base font-black text-emerald-400 font-mono">
+                      <span className="text-base font-black text-red-300 font-mono">
                         ₦ {Number(calculatedOrderTotal() || 0).toLocaleString()}
                       </span>
                     </div>
@@ -1648,7 +2037,7 @@ export default function HubTenant({
                       value={customerName}
                       onChange={e => setCustomerName(e.target.value)}
                       placeholder="e.g. Samuel Ade"
-                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -1660,7 +2049,7 @@ export default function HubTenant({
                       value={customerPhone}
                       onChange={e => setCustomerPhone(e.target.value)}
                       placeholder="+234..."
-                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                     />
                   </div>
 
@@ -1671,7 +2060,7 @@ export default function HubTenant({
                         type="checkbox"
                         checked={deliveryRequested}
                         onChange={e => setDeliveryRequested(e.target.checked)}
-                        className="w-4 h-4 rounded text-emerald-600 focus:ring-0"
+                        className="w-4 h-4 rounded text-red-700 focus:ring-0"
                       />
                       Request Site Delivery
                     </label>
@@ -1682,7 +2071,7 @@ export default function HubTenant({
                         value={deliveryAddress}
                         onChange={e => setDeliveryAddress(e.target.value)}
                         placeholder="Enter full site delivery address..."
-                        className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white mt-2 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white mt-2 focus:outline-none focus:border-red-500"
                       />
                     )}
                   </div>
@@ -1698,7 +2087,7 @@ export default function HubTenant({
                     <button
                       type="submit"
                       disabled={orderSubmitting}
-                      className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-lg shadow-emerald-600/20"
+                      className="px-6 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25"
                     >
                       {orderSubmitting ? 'Placing Order...' : 'Confirm Order'}
                     </button>
@@ -1724,7 +2113,7 @@ export default function HubTenant({
             </button>
 
             <h3 className="text-xl font-black text-white mb-4 flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-emerald-400" />
+              <ShoppingBag className="w-5 h-5 text-red-300" />
               {editingProduct.id ? 'Edit Product' : 'Add New Product'}
             </h3>
 
@@ -1737,7 +2126,7 @@ export default function HubTenant({
                   value={editingProduct.product_name || ''}
                   onChange={e => setEditingProduct({ ...editingProduct, product_name: e.target.value })}
                   placeholder="e.g. 100A Electrical Distribution Box"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 />
               </div>
 
@@ -1752,7 +2141,7 @@ export default function HubTenant({
                       price: e.target.value ? parseFloat(e.target.value) : null 
                     })}
                     placeholder="Leave blank for request"
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500 font-mono"
                   />
                 </div>
                 <div>
@@ -1760,7 +2149,7 @@ export default function HubTenant({
                   <select
                     value={editingProduct.unit || 'piece'}
                     onChange={e => setEditingProduct({ ...editingProduct, unit: e.target.value as any })}
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                   >
                     <option value="piece">piece</option>
                     <option value="metre">metre</option>
@@ -1780,7 +2169,7 @@ export default function HubTenant({
                   value={editingProduct.description || ''}
                   onChange={e => setEditingProduct({ ...editingProduct, description: e.target.value })}
                   placeholder="Specs, thickness, material or ratings..."
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-red-500"
                 />
               </div>
 
@@ -1827,7 +2216,7 @@ export default function HubTenant({
                     type="checkbox"
                     checked={editingProduct.in_stock ?? true}
                     onChange={e => setEditingProduct({ ...editingProduct, in_stock: e.target.checked })}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-0"
+                    className="w-4 h-4 rounded text-red-700 focus:ring-0"
                   />
                   Item in stock
                 </label>
@@ -1843,7 +2232,7 @@ export default function HubTenant({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg shadow-emerald-600/20"
+                  className="px-5 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25"
                 >
                   Save Product
                 </button>
@@ -1861,19 +2250,21 @@ export default function HubTenant({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-neutral-900 border border-neutral-800 p-6 rounded-3xl">
             <div>
               <h3 className="text-xl font-black text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                Manager Hub · Resident Tenants & Commissions
+                <ShieldCheck className="w-5 h-5 text-red-300" />
+                {isMaster ? 'Master Hub' : 'Manager Hub'} · Resident Tenants &amp; Commissions
               </h3>
               <p className="text-neutral-400 text-xs mt-1">
-                Add tenants, reset PINs, track referral vs discovery traffic, record commissions and notify Master
+                {isMaster
+                  ? 'Add managers, set tenant PINs, view interest reports, update WhatsApp number, and manage tenants.'
+                  : 'Set tenant PINs, view interest reports, track referral traffic, and manage tenants and commissions.'}
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setManagerTab('tenants')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                  managerTab === 'tenants' ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-400'
+                  managerTab === 'tenants' ? 'bg-[#6B0F1A] text-white' : 'bg-neutral-800 text-neutral-400'
                 }`}
               >
                 Tenants ({managerTenants.length})
@@ -1881,7 +2272,7 @@ export default function HubTenant({
               <button
                 onClick={() => setManagerTab('commissions')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                  managerTab === 'commissions' ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-400'
+                  managerTab === 'commissions' ? 'bg-[#6B0F1A] text-white' : 'bg-neutral-800 text-neutral-400'
                 }`}
               >
                 Commissions ({allCommissions.length})
@@ -1889,19 +2280,21 @@ export default function HubTenant({
               <button
                 onClick={() => setManagerTab('notifications')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-                  managerTab === 'notifications' ? 'bg-emerald-600 text-white' : 'bg-neutral-800 text-neutral-400'
+                  managerTab === 'notifications' ? 'bg-[#6B0F1A] text-white' : 'bg-neutral-800 text-neutral-400'
                 }`}
               >
                 Master Notifs ({notifications.length})
               </button>
-              <button
-                onClick={() => setManagerTab('master_settings')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  managerTab === 'master_settings' ? 'bg-amber-600 text-white shadow-md' : 'bg-neutral-800 text-amber-400 hover:text-white'
-                }`}
-              >
-                <KeyRound className="w-3.5 h-3.5" /> Master Settings
-              </button>
+              {isMaster && (
+                <button
+                  onClick={() => setManagerTab('master_settings')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    managerTab === 'master_settings' ? 'bg-[#6B0F1A] text-white shadow-md' : 'bg-neutral-800 text-red-300 hover:text-white'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Master Settings
+                </button>
+              )}
             </div>
           </div>
 
@@ -1921,7 +2314,7 @@ export default function HubTenant({
                       status: 'active'
                     });
                   }}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2"
+                  className="px-5 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center gap-2"
                 >
                   <Plus className="w-4 h-4" /> Add New Tenant
                 </button>
@@ -1946,9 +2339,18 @@ export default function HubTenant({
                         <tr key={t.id} className="hover:bg-neutral-800/40 transition-colors">
                           <td className="p-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-emerald-600/20 text-emerald-400 font-black flex items-center justify-center text-sm border border-emerald-500/30">
-                                {t.tenant_name.charAt(0)}
-                              </div>
+                              {(() => {
+                                const logo = getTenantLogo(t);
+                                return logo ? (
+                                  <div className={`w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center flex-shrink-0 ${logo.containerClass}`}>
+                                    <img src={logo.src} alt={logo.alt} className={logo.imgClass} loading="lazy" />
+                                  </div>
+                                ) : (
+                                  <div className="w-10 h-10 rounded-xl bg-red-900/30 text-red-300 font-black flex items-center justify-center text-sm border border-red-500/30 flex-shrink-0">
+                                    {t.tenant_name.charAt(0)}
+                                  </div>
+                                );
+                              })()}
                               <div>
                                 <div className="font-bold text-white">{t.tenant_name}</div>
                                 {t.contact_info?.phone && (
@@ -1958,13 +2360,13 @@ export default function HubTenant({
                             </div>
                           </td>
                           <td className="p-4 text-neutral-300 text-xs">{t.category || '—'}</td>
-                          <td className="p-4 font-mono font-bold text-xs text-emerald-400">{t.referral_code}</td>
+                          <td className="p-4 font-mono font-bold text-xs text-red-300">{t.referral_code}</td>
                           <td className="p-4">
                             <span className="px-2 py-0.5 rounded bg-neutral-800 text-neutral-300 text-xs font-mono">
                               {t.referral_traffic || 0} ref / {t.discovery_traffic || 0} disc
                             </span>
                           </td>
-                          <td className="p-4 font-bold text-xs text-emerald-400">{t.commission_rate ?? 1.0}%</td>
+                          <td className="p-4 font-bold text-xs text-red-300">{t.commission_rate ?? 1.0}%</td>
                           <td className="p-4">
                             <button
                               onClick={async () => {
@@ -1975,7 +2377,7 @@ export default function HubTenant({
                               }}
                               className={`px-3 py-1 rounded-full text-xs font-black transition-colors ${
                                 t.status === 'active'
-                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  ? 'bg-red-900/25 text-red-300 border border-red-500/30'
                                   : 'bg-neutral-800 text-neutral-400 border border-neutral-700'
                               }`}
                             >
@@ -1989,7 +2391,7 @@ export default function HubTenant({
                                   setLinkModalTenant(t);
                                   setIsLinkCopied(false);
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 font-bold text-xs transition-colors flex items-center gap-1"
+                                className="px-2.5 py-1.5 rounded-lg bg-red-900/30 hover:bg-red-800/40 text-red-300 border border-red-500/30 font-bold text-xs transition-colors flex items-center gap-1"
                                 title="Get Shareable Link"
                               >
                                 <Link2 className="w-3.5 h-3.5" />
@@ -1999,11 +2401,27 @@ export default function HubTenant({
                                 onClick={() => {
                                   setResetPinTenant(t);
                                   setNewPinValue('');
+                                  setSetPinAdminConfirm('');
+                                  setTenantPinModalError('');
+                                  setSetPinSuccess('');
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-400 font-bold text-xs transition-colors"
-                                title="Reset 4-Digit PIN"
+                                className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-red-300 font-bold text-xs transition-colors whitespace-nowrap"
+                                title="Set tenant PIN"
                               >
-                                Reset PIN
+                                Set tenant PIN
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setReportTenant(t);
+                                  setReportAdminPin('');
+                                  setReportRows([]);
+                                  setReportLoaded(false);
+                                  setReportError('');
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-xs transition-colors whitespace-nowrap"
+                                title="Interest Report"
+                              >
+                                Interest Report
                               </button>
                               <button
                                 onClick={() => setEditingTenant(t)}
@@ -2041,7 +2459,7 @@ export default function HubTenant({
               {/* Record Commission Form */}
               <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-xl">
                 <h4 className="text-base font-black text-white mb-1 flex items-center gap-2">
-                  <DollarSign className="w-5 h-5 text-emerald-400" />
+                  <DollarSign className="w-5 h-5 text-red-300" />
                   Log Staff Sale Commission for Tenant
                 </h4>
                 <p className="text-xs text-neutral-400 mb-4">
@@ -2122,7 +2540,7 @@ export default function HubTenant({
                   <div className="flex items-end">
                     <button
                       type="submit"
-                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md transition-all"
+                      className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-md transition-all"
                     >
                       Record Commission
                     </button>
@@ -2150,17 +2568,17 @@ export default function HubTenant({
                       {allCommissions.map(comm => (
                         <tr key={comm.id} className="hover:bg-neutral-800/30">
                           <td className="p-3 font-bold text-white">{comm.tenant_name || 'Tenant'}</td>
-                          <td className="p-3 font-mono font-bold text-emerald-400">{comm.invoice_reference}</td>
+                          <td className="p-3 font-mono font-bold text-red-300">{comm.invoice_reference}</td>
                           <td className="p-3 text-neutral-300">{comm.customer_name}</td>
                           <td className="p-3 font-mono text-white">₦ {Number(comm.sale_amount).toLocaleString()}</td>
-                          <td className="p-3 font-mono font-bold text-emerald-400">
+                          <td className="p-3 font-mono font-bold text-red-300">
                             ₦ {Number(comm.commission_amount).toLocaleString()} ({comm.commission_rate_applied}%)
                           </td>
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              comm.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' :
+                              comm.status === 'Paid' ? 'bg-red-900/30 text-red-300' :
                               comm.status === 'Reversed' ? 'bg-red-500/20 text-red-400' :
-                              'bg-amber-500/20 text-amber-400'
+                              'bg-red-900/30 text-red-300'
                             }`}>
                               {comm.status}
                             </span>
@@ -2171,7 +2589,7 @@ export default function HubTenant({
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   onClick={() => handleUpdateCommissionStatus(comm.id!, 'Paid')}
-                                  className="px-2 py-1 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 rounded-lg text-[10px] font-bold"
+                                  className="px-2 py-1 bg-red-900/30 hover:bg-red-800/50 text-red-300 rounded-lg text-[10px] font-bold"
                                 >
                                   Mark Paid
                                 </button>
@@ -2197,7 +2615,7 @@ export default function HubTenant({
           {managerTab === 'notifications' && (
             <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 shadow-xl space-y-4">
               <h4 className="text-base font-black text-white flex items-center gap-2">
-                <CheckCircle className="w-5 h-5 text-emerald-400" />
+                <CheckCircle className="w-5 h-5 text-red-300" />
                 Master Tenant Notifications
               </h4>
               <p className="text-xs text-neutral-400">
@@ -2235,69 +2653,148 @@ export default function HubTenant({
             </div>
           )}
 
-          {/* MANAGER TAB 4: MASTER SETTINGS & MANAGER PIN */}
-          {managerTab === 'master_settings' && (
+          {/* MANAGER TAB 4: MASTER SETTINGS (MASTER ONLY) */}
+          {isMaster && managerTab === 'master_settings' && (
             <div className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-6 animate-in fade-in duration-200">
               <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
+                <div className="w-14 h-14 rounded-2xl bg-red-900/30 text-red-300 border border-red-500/30 flex items-center justify-center flex-shrink-0">
                   <KeyRound className="w-7 h-7" />
                 </div>
                 <div>
-                  <span className="text-[10px] font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                    Master Administration
+                  <span className="text-[10px] font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-red-900/30 text-red-300 border border-red-500/30">
+                    Master Only
                   </span>
-                  <h4 className="text-xl font-black text-white mt-1">Manager Hub PIN & Access Security</h4>
+                  <h4 className="text-xl font-black text-white mt-1">Master Administration</h4>
                   <p className="text-xs text-neutral-400 mt-0.5">
-                    Configure and change the Manager PIN. The PIN is stored hashed with SHA-256 and never in plain text.
+                    Add managers, change Jotra Interior&apos;s WhatsApp number, and review tenant proof pages.
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+                {/* STEP 2: Add Manager (Master only) */}
+                <form
+                  onSubmit={handleAddManagerSubmit}
+                  className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 space-y-3"
+                >
                   <div>
-                    <div className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Manager PIN Protection</div>
-                    <div className="text-base font-black text-emerald-400 flex items-center gap-1.5 mt-1">
-                      <ShieldCheck className="w-5 h-5" /> Active & Protected
-                    </div>
-                    <p className="text-xs text-neutral-300 mt-2 leading-relaxed">
-                      Entering Manager Hub requires this private PIN. 5 consecutive incorrect attempts will automatically lock the hub for 5 minutes.
+                    <div className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Add Manager</div>
+                    <p className="text-xs text-neutral-300 mt-1">
+                      Create a Manager account. Temporary PIN must be digits only, 6 to 12 digits, nothing easy like 123456.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMasterPinError('');
-                      setMasterPinSuccess('');
-                      setMasterPinInput('');
-                      setNewManagerPinInput('');
-                      setConfirmNewManagerPinInput('');
-                      setShowMasterChangePinModal(true);
+                  <input
+                    type="text"
+                    required
+                    value={addMgrName}
+                    onChange={(e) => {
+                      setAddMgrName(e.target.value);
+                      setAddMgrError('');
+                      setAddMgrSuccess('');
                     }}
-                    className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+                    placeholder="Manager full name"
+                    className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={addMgrCode}
+                    onChange={(e) => {
+                      setAddMgrCode(e.target.value);
+                      setAddMgrError('');
+                      setAddMgrSuccess('');
+                    }}
+                    placeholder="Manager ID (e.g. mgr01)"
+                    className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={12}
+                    required
+                    value={addMgrTempPin}
+                    onChange={(e) => {
+                      setAddMgrTempPin(e.target.value.replace(/[^0-9]/g, ''));
+                      setAddMgrError('');
+                      setAddMgrSuccess('');
+                    }}
+                    placeholder="Temporary PIN (6 to 12 digits)"
+                    className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={12}
+                    required
+                    value={addMgrAdminPin}
+                    onChange={(e) => {
+                      setAddMgrAdminPin(e.target.value.replace(/[^0-9]/g, ''));
+                      setAddMgrError('');
+                      setAddMgrSuccess('');
+                    }}
+                    placeholder="Type your Master PIN to confirm"
+                    className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                  />
+                  {addMgrError && <div className="text-xs font-bold text-red-400">{addMgrError}</div>}
+                  {addMgrSuccess && <div className="text-xs font-bold text-neutral-200">{addMgrSuccess}</div>}
+                  <button
+                    type="submit"
+                    disabled={addMgrSaving}
+                    className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl"
                   >
-                    <KeyRound className="w-4 h-4" /> Change Manager PIN
+                    {addMgrSaving ? 'Adding...' : 'Add Manager'}
                   </button>
-                </div>
+                </form>
 
-                <div className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 flex flex-col justify-between space-y-4">
-                  <div>
-                    <div className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Lock Manager Hub</div>
-                    <div className="text-base font-black text-white flex items-center gap-1.5 mt-1">
-                      <Lock className="w-5 h-5 text-amber-400" /> Session Security
+                {/* STEP 5: Change Jotra WhatsApp number (Master only) */}
+                <form
+                  onSubmit={handleChangeWhatsappSubmit}
+                  className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 space-y-3 flex flex-col justify-between"
+                >
+                  <div className="space-y-3">
+                    <div>
+                      <div className="text-xs font-bold text-neutral-400 uppercase tracking-wider">Change Jotra WhatsApp number</div>
+                      <p className="text-xs text-neutral-300 mt-1">
+                        This updates {BUSINESS_NAME}&apos;s own WhatsApp buttons across the storefront. Tenant numbers stay inside their own pages.
+                      </p>
                     </div>
-                    <p className="text-xs text-neutral-300 mt-2 leading-relaxed">
-                      This session will be terminated upon page refresh or closing. You can also explicitly lock the Manager Hub right now.
-                    </p>
+                    <input
+                      type="text"
+                      required
+                      value={newWaNumber}
+                      onChange={(e) => {
+                        setNewWaNumber(e.target.value);
+                        setWaError('');
+                        setWaSuccess('');
+                      }}
+                      placeholder="+2348066788360"
+                      className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                    />
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={12}
+                      required
+                      value={waAdminPin}
+                      onChange={(e) => {
+                        setWaAdminPin(e.target.value.replace(/[^0-9]/g, ''));
+                        setWaError('');
+                        setWaSuccess('');
+                      }}
+                      placeholder="Type your Master PIN to confirm"
+                      className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-red-500"
+                    />
+                    {waError && <div className="text-xs font-bold text-red-400">{waError}</div>}
+                    {waSuccess && <div className="text-xs font-bold text-neutral-200">{waSuccess}</div>}
                   </div>
                   <button
-                    type="button"
-                    onClick={handleLockManagerHub}
-                    className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-black text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+                    type="submit"
+                    disabled={waSaving}
+                    className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl mt-2"
                   >
-                    <Lock className="w-4 h-4" /> Lock Manager Hub Now
+                    {waSaving ? 'Saving...' : 'Save WhatsApp Number'}
                   </button>
-                </div>
+                </form>
               </div>
 
               {/* MASTER SECTION: TENANT PROOF REVIEW */}
@@ -2307,14 +2804,14 @@ export default function HubTenant({
               <div className="bg-neutral-800/60 border border-neutral-700/60 rounded-2xl p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">Single-File Production Code</span>
-                    <h5 className="text-base font-black text-white mt-0.5">Jotra Interiors Hublet HTML Code</h5>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-red-300">Single-File Production Code</span>
+                    <h5 className="text-base font-black text-white mt-0.5">Jotra Interior Hublet HTML Code</h5>
                     <p className="text-xs text-neutral-400">
                       Standalone single-file vanilla HTML/JavaScript hublet for cross-project integration.
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-2 cursor-pointer bg-neutral-900 border border-neutral-700 hover:border-amber-400 px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-200 transition-colors">
+                    <label className="flex items-center gap-2 cursor-pointer bg-neutral-900 border border-neutral-700 hover:border-red-400 px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-200 transition-colors">
                       <input 
                         type="checkbox" 
                         checked={isHtmlTicked} 
@@ -2335,7 +2832,7 @@ export default function HubTenant({
                               });
                           }
                         }}
-                        className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+                        className="w-4 h-4 accent-red-700 rounded cursor-pointer"
                       />
                       <span>{isHtmlTicked ? '✓ Ticked' : 'Tick to Copy HTML'}</span>
                     </label>
@@ -2358,8 +2855,8 @@ export default function HubTenant({
                       }}
                       className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 shadow-md ${
                         isHtmlCodeCopied 
-                          ? 'bg-emerald-500 text-white shadow-emerald-500/25 ring-2 ring-emerald-400' 
-                          : 'bg-amber-500 hover:bg-amber-400 text-neutral-950 shadow-amber-500/25'
+                          ? 'bg-[#6B0F1A] text-white shadow-red-900/25 ring-2 ring-red-400' 
+                          : 'bg-[#6B0F1A] hover:bg-[#801420] text-white shadow-red-900/25'
                       }`}
                     >
                       {isHtmlCodeCopied ? (
@@ -2381,10 +2878,10 @@ export default function HubTenant({
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Jotra Interiors Hublet</title>
+  <title>Jotra Interior Hublet</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-... [Complete Jotra Interiors Hublet with HubTenant, HubAlly, Get Link & PIN Manager Hub]`}</pre>
+... [Complete Jotra Interior Hublet with HubTenant, HubAlly, Get Link & PIN Manager Hub]`}</pre>
                 </div>
               </div>
             </div>
@@ -2392,42 +2889,158 @@ export default function HubTenant({
         </div>
       )}
 
-      {/* RESET PIN MODAL (Manager resets PIN; never shows or stores plain PIN) */}
+      {/* SET TENANT PIN MODAL (Master or Manager confirms with own PIN) */}
       {resetPinTenant && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl">
-            <h3 className="text-lg font-black text-white">Reset 4-Digit PIN</h3>
+            <h3 className="text-lg font-black text-white">Set tenant PIN</h3>
             <p className="text-xs text-neutral-400 mt-1 mb-5">
-              Set new PIN for <span className="text-white font-bold">{resetPinTenant.tenant_name}</span>. The PIN will be hashed and cannot be read back.
+              Set a new PIN for <span className="text-white font-bold">{resetPinTenant.tenant_name}</span> ({resetPinTenant.referral_code}). Tenant PIN: digits only, 4 to 12 digits.
             </p>
 
-            <form onSubmit={handleResetPinSubmit} className="space-y-4">
-              <input 
-                type="password"
-                maxLength={4}
-                required
-                value={newPinValue}
-                onChange={e => setNewPinValue(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="4 digits"
-                className="w-36 mx-auto bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center text-xl tracking-[0.5em] font-mono text-white focus:outline-none focus:border-emerald-500"
-              />
+            <form onSubmit={handleResetPinSubmit} className="space-y-3 text-left">
+              <div>
+                <label className="block text-[11px] font-bold text-neutral-400 mb-1">New Tenant PIN *</label>
+                <input 
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  required
+                  value={newPinValue}
+                  onChange={e => {
+                    setNewPinValue(e.target.value.replace(/[^0-9]/g, ''));
+                    setTenantPinModalError('');
+                  }}
+                  placeholder="4 to 12 digits"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center text-lg tracking-[0.35em] font-mono text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-neutral-400 mb-1">Confirm with your PIN *</label>
+                <input 
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  required
+                  value={setPinAdminConfirm}
+                  onChange={e => {
+                    setSetPinAdminConfirm(e.target.value.replace(/[^0-9]/g, ''));
+                    setTenantPinModalError('');
+                  }}
+                  placeholder="Your staff PIN"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center text-sm font-mono text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              {tenantPinModalError && <div className="text-xs font-bold text-red-400 text-center">{tenantPinModalError}</div>}
+              {setPinSuccess && <div className="text-xs font-bold text-neutral-200 text-center">{setPinSuccess}</div>}
 
               <div className="grid grid-cols-2 gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setResetPinTenant(null)}
-                  className="py-2.5 bg-neutral-800 text-neutral-400 text-xs font-bold rounded-xl"
+                  onClick={() => {
+                    setResetPinTenant(null);
+                    setNewPinValue('');
+                    setSetPinAdminConfirm('');
+                    setTenantPinModalError('');
+                  }}
+                  className="py-2.5 bg-neutral-800 text-neutral-300 text-xs font-bold rounded-xl"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md"
+                  disabled={setPinSaving}
+                  className="py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-md"
                 >
-                  Confirm Reset
+                  {setPinSaving ? 'Saving...' : 'Save PIN'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* INTEREST REPORT MODAL (Master or Manager) */}
+      {reportTenant && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-white">Interest Report</h3>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  {reportTenant.tenant_name} ({reportTenant.referral_code})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setReportTenant(null);
+                  setReportAdminPin('');
+                  setReportRows([]);
+                  setReportLoaded(false);
+                  setReportError('');
+                }}
+                className="w-8 h-8 rounded-full bg-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            {!reportLoaded ? (
+              <form onSubmit={handleLoadInterestReport} className="space-y-3">
+                <p className="text-xs text-neutral-300">
+                  Enter your staff PIN to load the interest report for {reportTenant.tenant_name}.
+                </p>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  required
+                  value={reportAdminPin}
+                  onChange={(e) => {
+                    setReportAdminPin(e.target.value.replace(/[^0-9]/g, ''));
+                    setReportError('');
+                  }}
+                  placeholder="Your staff PIN"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-center font-mono text-white text-sm focus:outline-none focus:border-red-500"
+                />
+                {reportError && <div className="text-xs font-bold text-red-400 text-center">{reportError}</div>}
+                <button
+                  type="submit"
+                  disabled={reportLoading}
+                  className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl"
+                >
+                  {reportLoading ? 'Loading...' : 'Load Report'}
+                </button>
+              </form>
+            ) : reportRows.length === 0 ? (
+              <div className="p-6 text-center text-xs text-neutral-400 bg-neutral-800/50 rounded-2xl">
+                No customer interest actions have been recorded yet for this code.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {reportRows.map((row, idx) => (
+                  <div
+                    key={`${row.action}-${idx}`}
+                    className="flex items-center justify-between gap-3 bg-neutral-800/70 border border-neutral-700 rounded-xl px-4 py-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-white">
+                        {INTEREST_ACTION_LABELS[row.action] || row.action}
+                      </div>
+                      <div className="text-[11px] text-neutral-400">
+                        Last activity: {row.last_at ? new Date(row.last_at).toLocaleString() : '—'}
+                      </div>
+                    </div>
+                    <span className="font-mono font-black text-white bg-[#6B0F1A] px-3 py-1 rounded-lg">
+                      {row.total}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2444,7 +3057,7 @@ export default function HubTenant({
             </button>
 
             <h3 className="text-xl font-black text-white mb-2 flex items-center gap-2">
-              <Store className="w-5 h-5 text-emerald-400" />
+              <Store className="w-5 h-5 text-red-300" />
               {editingTenant.id ? 'Edit Tenant' : 'Add New Resident Tenant'}
             </h3>
             <p className="text-xs text-neutral-400 mb-6">
@@ -2460,7 +3073,7 @@ export default function HubTenant({
                   value={editingTenant.tenant_name || ''}
                   onChange={e => setEditingTenant({ ...editingTenant, tenant_name: e.target.value })}
                   placeholder="e.g. Shedrack"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 />
               </div>
 
@@ -2471,7 +3084,7 @@ export default function HubTenant({
                   value={editingTenant.category || ''}
                   onChange={e => setEditingTenant({ ...editingTenant, category: e.target.value })}
                   placeholder="e.g. Welding & Electricals"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 />
               </div>
 
@@ -2482,7 +3095,7 @@ export default function HubTenant({
                   value={editingTenant.description || ''}
                   onChange={e => setEditingTenant({ ...editingTenant, description: e.target.value })}
                   placeholder="Shedrack does welding and electrical work and sells boxes and electrical items."
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 />
               </div>
 
@@ -2497,7 +3110,7 @@ export default function HubTenant({
                       contact_info: { ...(editingTenant.contact_info || {}), phone: e.target.value } 
                     })}
                     placeholder="+234..."
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                   />
                 </div>
                 <div>
@@ -2510,7 +3123,7 @@ export default function HubTenant({
                       contact_info: { ...(editingTenant.contact_info || {}), whatsapp: e.target.value } 
                     })}
                     placeholder="+234..."
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                   />
                 </div>
               </div>
@@ -2523,7 +3136,7 @@ export default function HubTenant({
                     value={editingTenant.referral_code || ''}
                     onChange={e => setEditingTenant({ ...editingTenant, referral_code: e.target.value.toUpperCase() })}
                     placeholder="SHEDRACK01 (or auto)"
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono uppercase focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono uppercase focus:outline-none focus:border-red-500"
                   />
                 </div>
                 <div>
@@ -2533,7 +3146,7 @@ export default function HubTenant({
                     step="0.01"
                     value={editingTenant.commission_rate ?? 1.0}
                     onChange={e => setEditingTenant({ ...editingTenant, commission_rate: parseFloat(e.target.value) || 1.0 })}
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-red-500"
                   />
                 </div>
               </div>
@@ -2543,7 +3156,7 @@ export default function HubTenant({
                 <select
                   value={editingTenant.status || 'active'}
                   onChange={e => setEditingTenant({ ...editingTenant, status: e.target.value as any })}
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 >
                   <option value="active">Active (Visible in HubTenant)</option>
                   <option value="inactive">Inactive (Hidden)</option>
@@ -2560,7 +3173,7 @@ export default function HubTenant({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg shadow-emerald-600/20"
+                  className="px-6 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25"
                 >
                   Save Tenant
                 </button>
@@ -2580,7 +3193,7 @@ export default function HubTenant({
           }}
         >
           <div 
-            className="bg-neutral-900 border border-emerald-500/40 rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative text-left text-white animate-in zoom-in-95 duration-200"
+            className="bg-neutral-900 border border-red-500/40 rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative text-left text-white animate-in zoom-in-95 duration-200"
             onClick={e => e.stopPropagation()}
           >
             <button 
@@ -2595,11 +3208,11 @@ export default function HubTenant({
             </button>
 
             <div className="flex items-center gap-3.5 mb-5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center flex-shrink-0 shadow-lg">
+              <div className="w-12 h-12 rounded-2xl bg-red-900/30 text-red-300 border border-red-500/30 flex items-center justify-center flex-shrink-0 shadow-lg">
                 <Link2 className="w-6 h-6" />
               </div>
               <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                <span className="text-[10px] font-black uppercase tracking-widest text-red-300 px-2 py-0.5 rounded bg-red-900/20 border border-red-500/20">
                   Direct Tenant Storefront Link
                 </span>
                 <h3 className="text-xl font-black text-white mt-1 leading-tight">{linkModalTenant.tenant_name}</h3>
@@ -2632,7 +3245,7 @@ export default function HubTenant({
                 }}
                 className={`py-3 px-4 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-md ${
                   isLinkCopied 
-                    ? 'bg-emerald-500 text-white shadow-emerald-500/25 ring-2 ring-emerald-400' 
+                    ? 'bg-[#6B0F1A] text-white shadow-red-900/25 ring-2 ring-red-400' 
                     : 'bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 hover:border-neutral-600'
                 }`}
               >
@@ -2648,10 +3261,10 @@ export default function HubTenant({
               </button>
 
               <a
-                href={`https://wa.me/?text=${encodeURIComponent(`Hello, here is your space on Jotra Interiors: ${getTenantShareableLink(linkModalTenant.referral_code)}`)}`}
+                href={`https://wa.me/?text=${encodeURIComponent(`Hello, here is your space on Jotra Interior: ${getTenantShareableLink(linkModalTenant.referral_code)}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-1.5 text-center"
+                className="py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 text-center"
               >
                 <MessageSquare className="w-4 h-4 flex-shrink-0" /> Share on WhatsApp
               </a>
@@ -2660,228 +3273,6 @@ export default function HubTenant({
         </div>
       )}
 
-      {/* MANAGER HUB PIN ENTRY MODAL */}
-      {showManagerPinModal && (
-        <div 
-          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => setShowManagerPinModal(false)}
-        >
-          <div 
-            className="bg-neutral-900 border border-emerald-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl relative animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowManagerPinModal(false)}
-              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold transition-colors"
-              title="Close"
-            >
-              ✕
-            </button>
-
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto mb-3 shadow-lg">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-black text-white">Manager Hub</h3>
-            <p className="text-xs text-neutral-400 mt-1 mb-5">
-              Enter your private Manager PIN to unlock management controls, commissions and tenant settings.
-            </p>
-
-            {checkingManagerPin ? (
-              <div className="py-8 text-neutral-400 text-xs font-bold animate-pulse">
-                Verifying security configuration...
-              </div>
-            ) : storedManagerPinHash === null ? (
-              <div className="space-y-4">
-                <div className="p-4 bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-2xl text-xs font-bold leading-relaxed">
-                  Master must set the Manager PIN first.
-                </div>
-                <p className="text-[11px] text-neutral-400">
-                  No Manager PIN has been configured yet. The Master Administrator must configure the initial PIN.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowManagerPinModal(false);
-                    setMasterPinError('');
-                    setMasterPinSuccess('');
-                    setMasterPinInput('');
-                    setNewManagerPinInput('');
-                    setConfirmNewManagerPinInput('');
-                    setShowMasterChangePinModal(true);
-                  }}
-                  className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-1.5"
-                >
-                  <KeyRound className="w-4 h-4" /> Master: Set Manager PIN
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleManagerPinSubmit} className="space-y-4">
-                {managerLockoutUntil && Date.now() < managerLockoutUntil ? (
-                  <div className="p-3 bg-red-500/20 border border-red-500/40 text-red-400 rounded-xl text-xs font-bold">
-                    Manager Hub locked for safety ({managerRemainingLockoutSecs}s remaining).
-                  </div>
-                ) : (
-                  <>
-                    <input 
-                      type="password"
-                      maxLength={10}
-                      autoFocus
-                      required
-                      value={managerPinInput}
-                      onChange={e => {
-                        setManagerPinInput(e.target.value);
-                        setManagerPinError('');
-                      }}
-                      placeholder="••••"
-                      className="w-40 mx-auto bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-3 text-center text-2xl tracking-[0.4em] font-mono text-white focus:outline-none focus:border-emerald-500 shadow-inner"
-                    />
-
-                    {managerPinError && (
-                      <div className="p-2.5 bg-red-500/15 border border-red-500/30 text-red-400 rounded-xl text-xs font-bold">
-                        {managerPinError}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Lock className="w-4 h-4" /> Unlock Manager Hub
-                    </button>
-                  </>
-                )}
-
-                <div className="pt-2 border-t border-neutral-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowManagerPinModal(false);
-                      setMasterPinError('');
-                      setMasterPinSuccess('');
-                      setMasterPinInput('');
-                      setNewManagerPinInput('');
-                      setConfirmNewManagerPinInput('');
-                      setShowMasterChangePinModal(true);
-                    }}
-                    className="text-[11px] font-bold text-neutral-400 hover:text-amber-400 transition-colors flex items-center justify-center gap-1 mx-auto"
-                  >
-                    <KeyRound className="w-3 h-3" /> Master: Change Manager PIN
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MASTER SET / CHANGE MANAGER PIN MODAL */}
-      {showMasterChangePinModal && (
-        <div 
-          className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => setShowMasterChangePinModal(false)}
-        >
-          <div 
-            className="bg-neutral-900 border border-amber-500/40 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl relative animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowMasterChangePinModal(false)}
-              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold transition-colors"
-              title="Close"
-            >
-              ✕
-            </button>
-
-            <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mx-auto mb-3 shadow-lg">
-              <KeyRound className="w-7 h-7" />
-            </div>
-
-            <h3 className="text-xl font-black text-white">Master PIN Control</h3>
-            <p className="text-xs text-neutral-400 mt-1 mb-5">
-              Set or update the Manager PIN. The PIN is stored hashed (SHA-256) and cannot be viewed in plain text.
-            </p>
-
-            <form onSubmit={handleMasterChangePinSubmit} className="space-y-3.5 text-left">
-              {!isStaffLoggedIn && (
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                    Master PIN *
-                  </label>
-                  <input 
-                    type="password"
-                    maxLength={10}
-                    required
-                    value={masterPinInput}
-                    onChange={e => setMasterPinInput(e.target.value)}
-                    placeholder="Enter Master PIN"
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                  New Manager PIN (min 4 digits) *
-                </label>
-                <input 
-                  type="password"
-                  maxLength={10}
-                  required
-                  value={newManagerPinInput}
-                  onChange={e => setNewManagerPinInput(e.target.value)}
-                  placeholder="e.g. 5829"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-neutral-400 uppercase tracking-wider mb-1">
-                  Confirm New Manager PIN *
-                </label>
-                <input 
-                  type="password"
-                  maxLength={10}
-                  required
-                  value={confirmNewManagerPinInput}
-                  onChange={e => setConfirmNewManagerPinInput(e.target.value)}
-                  placeholder="Confirm PIN"
-                  className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 font-mono tracking-widest"
-                />
-              </div>
-
-              {masterPinError && (
-                <div className="p-2.5 bg-red-500/15 border border-red-500/30 text-red-400 rounded-xl text-xs font-bold text-center">
-                  {masterPinError}
-                </div>
-              )}
-
-              {masterPinSuccess && (
-                <div className="p-2.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 rounded-xl text-xs font-bold text-center">
-                  {masterPinSuccess}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowMasterChangePinModal(false)}
-                  className="py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold text-xs rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingManagerPin}
-                  className="py-2.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
-                >
-                  {isSavingManagerPin ? 'Saving...' : 'Save PIN'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

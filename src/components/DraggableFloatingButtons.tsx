@@ -1,10 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Store, Handshake, GripVertical } from 'lucide-react';
-import { WHATSAPP_URL } from '../seoConfig';
+import React from 'react';
+import { BUSINESS_PHONE } from '../seoConfig';
+import { buildJotraWhatsAppUrl, rpcJotraLogTenantInterest } from '../jotraSecurity';
 
 const JOTRA_WHATSAPP_MESSAGE =
-  'Hello Jotra Interiors, I found you on your digital storefront and I would like to ask a question.';
-const JOTRA_WHATSAPP_PREFILL_URL = `${WHATSAPP_URL}?text=${encodeURIComponent(JOTRA_WHATSAPP_MESSAGE)}`;
+  'Hello Jotra Interior, I found you on your digital storefront and I would like to ask a question.';
 
 const WhatsAppIcon = ({ className }: { className?: string }) => (
   <svg
@@ -18,156 +17,34 @@ const WhatsAppIcon = ({ className }: { className?: string }) => (
 );
 
 interface DraggableFloatingButtonsProps {
-  onOpenTenant: () => void;
-  onOpenAlly: () => void;
+  onOpenTenant?: () => void;
+  onOpenAlly?: () => void;
   onOpenChat?: () => void;
   hideWhatsApp?: boolean;
+  whatsappNumber?: string;
+  referralCode?: string | null;
 }
 
 export default function DraggableFloatingButtons({
-  onOpenTenant,
-  onOpenAlly,
-  hideWhatsApp = false
+  hideWhatsApp = false,
+  whatsappNumber = BUSINESS_PHONE,
+  referralCode = null,
 }: DraggableFloatingButtonsProps) {
-  // Position from bottom-right initially
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
-  const isDraggingRef = useRef(false);
-  const startPosRef = useRef({ x: 0, y: 0, posX: 0, posY: 0 });
-  const hasMovedRef = useRef(false);
+  if (hideWhatsApp) return null;
 
-  const stackWidth = hideWhatsApp ? 80 : 108;
-  const stackHeight = hideWhatsApp ? 170 : 260;
-
-  // Initialize position to bottom right once mounted
-  useEffect(() => {
-    const defaultX = Math.max(12, window.innerWidth - stackWidth - 16);
-    const defaultY = Math.max(12, window.innerHeight - stackHeight - 16);
-    setPosition({ x: defaultX, y: defaultY });
-
-    const handleResize = () => {
-      setPosition(prev => {
-        if (!prev) return null;
-        const clampedX = Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - stackWidth - 12));
-        const clampedY = Math.min(Math.max(12, prev.y), Math.max(12, window.innerHeight - stackHeight - 12));
-        return { x: clampedX, y: clampedY };
-      });
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [stackWidth, stackHeight]);
-
-  const handlePointerDown = (e: React.PointerEvent) => {
-    isDraggingRef.current = true;
-    hasMovedRef.current = false;
-    startPosRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      posX: position?.x || 0,
-      posY: position?.y || 0
-    };
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch (_) {}
-  };
-
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isDraggingRef.current) return;
-    const dx = e.clientX - startPosRef.current.x;
-    const dy = e.clientY - startPosRef.current.y;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      hasMovedRef.current = true;
-    }
-    const nextX = Math.min(Math.max(10, startPosRef.current.posX + dx), Math.max(10, window.innerWidth - stackWidth - 10));
-    const nextY = Math.min(Math.max(10, startPosRef.current.posY + dy), Math.max(10, window.innerHeight - stackHeight - 10));
-    setPosition({ x: nextX, y: nextY });
-  };
-
-  const handlePointerUp = (e: React.PointerEvent) => {
-    isDraggingRef.current = false;
-    try {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch (_) {}
-  };
-
-  if (!position) return null;
+  const href = buildJotraWhatsAppUrl(whatsappNumber, JOTRA_WHATSAPP_MESSAGE, referralCode);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        left: `${position.x}px`,
-        top: `${position.y}px`,
-        zIndex: 9999,
-        touchAction: 'none'
-      }}
-      className="flex flex-col items-end gap-2 select-none"
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="WhatsApp Jotra Interior"
+      title="WhatsApp Jotra Interior"
+      onClick={() => rpcJotraLogTenantInterest({ referralCode, action: 'whatsapp' })}
+      className="fixed bottom-4 right-4 z-40 w-12 h-12 rounded-full bg-[#6B0F1A] hover:bg-[#801420] active:scale-95 text-white border border-white/30 shadow-lg flex items-center justify-center transition-all"
     >
-      {/* Drag Handle Bar */}
-      <div 
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        className="cursor-grab active:cursor-grabbing w-12 py-1 flex items-center justify-center rounded-t-lg bg-neutral-900/90 border border-neutral-700/80 text-neutral-400 hover:text-white shadow-md backdrop-blur-md"
-        title="Drag buttons anywhere"
-      >
-        <GripVertical className="w-3.5 h-3.5" />
-      </div>
-
-      {/* Button 1: GREEN "TENANT" */}
-      <button
-        onClick={() => {
-          if (!hasMovedRef.current) onOpenTenant();
-        }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        className="w-16 h-12 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black text-[11px] rounded-2xl shadow-xl shadow-emerald-950/60 flex flex-col items-center justify-center gap-0.5 border-2 border-emerald-400/40 transition-transform cursor-pointer"
-        title="HubTenant: Resident Mini-Storefronts"
-      >
-        <Store className="w-4 h-4 pointer-events-none" />
-        <span className="leading-none tracking-wider pointer-events-none">TENANT</span>
-      </button>
-
-      {/* Button 2: BLUE "ALLY" */}
-      <button
-        onClick={() => {
-          if (!hasMovedRef.current) onOpenAlly();
-        }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        className="w-16 h-12 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-[11px] rounded-2xl shadow-xl shadow-blue-950/60 flex flex-col items-center justify-center gap-0.5 border-2 border-blue-400/40 transition-transform cursor-pointer"
-        title="HubAlly: Verified Allies"
-      >
-        <Handshake className="w-4 h-4 pointer-events-none" />
-        <span className="leading-none tracking-wider pointer-events-none">ALLY</span>
-      </button>
-
-      {/* Button 3: MAROON "Jotra WhatsApp" (hidden inside tenant spaces) */}
-      {!hideWhatsApp && (
-        <a
-          href={JOTRA_WHATSAPP_PREFILL_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          draggable={false}
-          onClick={(e) => {
-            if (hasMovedRef.current) {
-              e.preventDefault();
-            }
-          }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          className="min-w-[92px] px-3 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] active:scale-95 text-white font-black rounded-2xl shadow-2xl shadow-black/50 flex flex-col items-center justify-center gap-1 border-2 border-[#D4AF37] transition-transform cursor-pointer text-center"
-          title="Jotra WhatsApp"
-          aria-label="Jotra WhatsApp"
-        >
-          <WhatsAppIcon className="w-6 h-6 text-white pointer-events-none" />
-          <span className="text-[11px] leading-tight tracking-tight text-white pointer-events-none whitespace-nowrap">
-            Jotra WhatsApp
-          </span>
-        </a>
-      )}
-    </div>
+      <WhatsAppIcon className="w-6 h-6 text-white" />
+    </a>
   );
 }

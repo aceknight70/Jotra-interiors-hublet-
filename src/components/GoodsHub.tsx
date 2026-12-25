@@ -3,6 +3,7 @@ import { uploadOrConvertToBase64 } from '../utils/upload';
 import { Product } from '../types';
 import { Search, Upload, Plus, Package, ShoppingBag, X, Edit2, Save, Camera, ArrowLeft, Grid } from 'lucide-react';
 import { subscribeToProducts, saveProduct, saveProductsBulk } from '../supabase';
+import { rpcJotraLogTenantInterest } from '../jotraSecurity';
 
 const JotraWatermark = () => (
   <svg viewBox="0 0 300 200" className="w-[70%] opacity-[0.85] drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)] pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 mix-blend-overlay" xmlns="http://www.w3.org/2000/svg">
@@ -18,7 +19,7 @@ const JotraWatermark = () => (
   </svg>
 );
 
-export default function GoodsHub({ setView }: { setView?: (v: string) => void }) {
+export default function GoodsHub({ setView, referralCode }: { setView?: (v: string) => void; referralCode?: string | null }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -230,7 +231,7 @@ export default function GoodsHub({ setView }: { setView?: (v: string) => void })
             onClick={() => setView('client')}
             className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-xl text-xs font-bold text-neutral-300 hover:text-white transition-colors flex items-center gap-2"
           >
-            ← Back to Orb Front
+            ← Back to Jotra Interior HUB
           </button>
         )}
       </div>
@@ -288,7 +289,7 @@ export default function GoodsHub({ setView }: { setView?: (v: string) => void })
                 onClick={() => setView('client')}
                 className="bg-neutral-800 hover:bg-neutral-700 text-neutral-300 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors"
               >
-                ← Back to Orb Front
+                ← Back to Jotra Interior HUB
               </button>
             )}
             
@@ -430,11 +431,29 @@ export default function GoodsHub({ setView }: { setView?: (v: string) => void })
                     </div>
 
                     <div className="border-t border-neutral-100 pt-4 mt-auto flex gap-2">
-                      <button className="flex-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold py-2 rounded-lg text-xs transition-colors">
+                      <button
+                        onClick={() =>
+                          rpcJotraLogTenantInterest({
+                            referralCode,
+                            productId: p.id,
+                            productName: p.name,
+                            action: 'add_to_order',
+                          })
+                        }
+                        className="flex-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold py-2 rounded-lg text-xs transition-colors"
+                      >
                         + Quote
                       </button>
                       <button 
-                        onClick={() => setViewingProduct(p)}
+                        onClick={() => {
+                          setViewingProduct(p);
+                          rpcJotraLogTenantInterest({
+                            referralCode,
+                            productId: p.id,
+                            productName: p.name,
+                            action: 'view_product',
+                          });
+                        }}
                         className="flex-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold py-2 rounded-lg text-xs transition-colors">
                         View Details
                       </button>
@@ -689,6 +708,14 @@ export default function GoodsHub({ setView }: { setView?: (v: string) => void })
               
               <div className="flex gap-2 mt-2">
                 <button 
+                  onClick={() =>
+                    rpcJotraLogTenantInterest({
+                      referralCode,
+                      productId: viewingProduct.id,
+                      productName: viewingProduct.name,
+                      action: 'add_to_order',
+                    })
+                  }
                   className="flex-1 bg-gradient-to-br from-amber-400 to-amber-600 text-neutral-950 font-black py-3 rounded-xl transition-transform hover:scale-[1.02]"
                 >
                   + Add to Quote

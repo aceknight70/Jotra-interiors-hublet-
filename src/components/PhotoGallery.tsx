@@ -4,7 +4,7 @@ import { GalleryPhoto } from '../types';
 import { Camera, Plus, Trash2, Edit2, X, Image as ImageIcon, ArrowLeft } from 'lucide-react';
 import { subscribeToGallery, saveGalleryPhoto, deleteGalleryPhoto, supabase } from '../supabase';
 
-export default function PhotoGallery() {
+export default function PhotoGallery({ staffName }: { staffName?: string }) {
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -49,7 +49,6 @@ export default function PhotoGallery() {
     setUploadError('');
 
     try {
-      const staffUser = JSON.parse(localStorage.getItem('jt_staffUser') || '{"name":"Unknown"}');
       const photoId = Date.now().toString() + '_' + Math.random().toString(36).substr(2, 9);
       
       const imageUrl = await uploadToSupabase(uploadFile);
@@ -60,7 +59,7 @@ export default function PhotoGallery() {
         category: uploadCategory,
         imageUrl,
         uploadDate: Date.now(),
-        uploadedBy: staffUser.name,
+        uploadedBy: staffName || 'Staff',
         status: 'active'
       };
 

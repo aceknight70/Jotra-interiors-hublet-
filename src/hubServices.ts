@@ -33,11 +33,48 @@ export interface JotraTenant {
   referral_code?: string | null;
   assigned_by?: string;
   commission_rate?: number;
-  pixel_id?: string | null; // Used for secure hashed PIN storage
   status: 'active' | 'inactive';
   date_added?: string;
   referral_traffic?: number;
   discovery_traffic?: number;
+}
+
+export interface TenantLogoInfo {
+  src: string;
+  alt: string;
+  containerClass: string;
+  imgClass: string;
+}
+
+const TENANT_LOGO_RUERACK = '/assets/aistudio/Screenshot_20261224_184849_ChatGPT_f0cb6eb4.jpg';
+const TENANT_LOGO_EVB_PERFECT = '/assets/aistudio/Screenshot_20261224_182854_ChatGPT_e54eb185.jpg';
+
+export function getTenantLogo(
+  tenant?: { referral_code?: string | null; tenant_name?: string | null } | null
+): TenantLogoInfo | null {
+  if (!tenant) return null;
+  const code = (tenant.referral_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const name = (tenant.tenant_name || '').toLowerCase();
+
+  if (code.includes('RUERACK') || name.includes('ruerack') || name.includes('rue rack')) {
+    return {
+      src: TENANT_LOGO_RUERACK,
+      alt: `${tenant.tenant_name || 'RUERACK'} logo`,
+      containerClass: 'bg-black border border-amber-500/40',
+      imgClass: 'w-full h-full object-cover',
+    };
+  }
+
+  if (code.includes('EVB') || name.includes('evb')) {
+    return {
+      src: TENANT_LOGO_EVB_PERFECT,
+      alt: `${tenant.tenant_name || 'EVB Perfect'} logo`,
+      containerClass: 'bg-white border border-neutral-200',
+      imgClass: 'w-full h-full object-contain',
+    };
+  }
+
+  return null;
 }
 
 export interface JotraTenantProduct {
@@ -97,16 +134,6 @@ export interface JotraMasterNotification {
   by_role: string;
   seen: boolean;
   created_at?: string;
-}
-
-/**
- * SHA-256 Hash Helper for Tenant PINs
- */
-export async function hashPin(pin: string): Promise<string> {
-  const msgBuffer = new TextEncoder().encode(pin.trim());
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
@@ -379,11 +406,6 @@ export async function saveTenant(
     status: tenant.status || 'active'
   };
 
-  // If a hashed PIN is being set or updated
-  if (tenant.pixel_id) {
-    payload.pixel_id = tenant.pixel_id;
-  }
-
   let result: JotraTenant;
   if (tenant.id) {
     const { data, error } = await supabase
@@ -425,16 +447,6 @@ export async function saveTenant(
   }
 
   return result;
-}
-
-export async function resetTenantPin(tenantId: string, newPin: string): Promise<void> {
-  const pinHash = await hashPin(newPin);
-  const { error } = await supabase
-    .from('jotra_tenants')
-    .update({ pixel_id: pinHash })
-    .eq('id', tenantId);
-
-  if (error) throw error;
 }
 
 export async function deleteTenant(id: string): Promise<void> {
@@ -687,59 +699,3 @@ export async function markNotificationSeen(id: string): Promise<void> {
     .update({ seen: true })
     .eq('id', id);
 }
-
-/**
- * MANAGER HUB PIN SECURITY
- * Stored securely hashed (SHA-256) in jotra_master_tenant_notifications
- * under tenant_name = 'SYSTEM_MANAGER_SECURITY'.
- * Master sets and updates it. Never plain text. No default placeholder.
- */
-export async function getManagerPinHash(): Promise<string | null> {
-  try {
-    const { data, error } = await supabase
-      .from('jotra_master_tenant_notifications')
-      .select('event')
-      .eq('tenant_name', 'SYSTEM_MANAGER_SECURITY')
-      .order('created_at', { ascending: false })
-      .limit(1);
-
-    if (error) {
-      console.error('Error fetching manager pin hash:', error);
-      return null;
-    }
-
-    if (data && data.length > 0) {
-      const ev = (data[0].event || '').trim();
-      if (ev.startsWith('MANAGER_PIN_HASH:')) {
-        return ev.replace('MANAGER_PIN_HASH:', '').trim();
-      }
-    }
-    return null;
-  } catch (err) {
-    console.error('Error getting manager pin hash:', err);
-    return null;
-  }
-}
-
-export async function setManagerPin(newPin: string): Promise<void> {
-  const cleanPin = (newPin || '').trim();
-  if (!cleanPin) {
-    throw new Error('Manager PIN cannot be empty.');
-  }
-  const hashed = await hashPin(cleanPin);
-  const { error } = await supabase
-    .from('jotra_master_tenant_notifications')
-    .insert({
-      tenant_id: null,
-      tenant_name: 'SYSTEM_MANAGER_SECURITY',
-      event: 'MANAGER_PIN_HASH:' + hashed,
-      by_role: 'master',
-      seen: true
-    });
-
-  if (error) {
-    console.error('Error saving manager PIN:', error);
-    throw new Error('Failed to save manager PIN: ' + error.message);
-  }
-}
-

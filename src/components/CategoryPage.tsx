@@ -3,19 +3,26 @@ import { ArrowLeft, Hexagon, MessageCircle } from 'lucide-react';
 import { Product } from '../types';
 import { subscribeToProducts } from '../supabase';
 import {
+  ALSO_SEARCHED_TEXT,
+  BUSINESS_NAME,
+  BUSINESS_PHONE,
+  BUSINESS_TAGLINE,
   CATEGORY_PAGES,
   FACEBOOK_URL,
   SeoCategoryPage,
-  WHATSAPP_URL,
   applyDocumentSeo,
   productMatchesCategory,
 } from '../seoConfig';
+import { buildJotraWhatsAppUrl, rpcJotraLogTenantInterest } from '../jotraSecurity';
 
 interface CategoryPageProps {
   page: SeoCategoryPage;
   onNavigateHome: () => void;
   onEnterShowroom: () => void;
   onNavigateCategory: (page: SeoCategoryPage) => void;
+  whatsappNumber?: string;
+  referralCode?: string | null;
+  topBanner?: React.ReactNode;
 }
 
 export default function CategoryPage({
@@ -23,6 +30,9 @@ export default function CategoryPage({
   onNavigateHome,
   onEnterShowroom,
   onNavigateCategory,
+  whatsappNumber = BUSINESS_PHONE,
+  referralCode = null,
+  topBanner,
 }: CategoryPageProps) {
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,8 +70,15 @@ export default function CategoryPage({
     onNavigateHome();
   };
 
+  const generalWaUrl = buildJotraWhatsAppUrl(
+    whatsappNumber,
+    `Hello ${BUSINESS_NAME}, I would like to ask about ${page.heading}.`,
+    referralCode
+  );
+
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans flex flex-col">
+      {topBanner}
       <header className="bg-white border-b border-neutral-200 p-4 sticky top-0 z-20">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <a
@@ -69,7 +86,7 @@ export default function CategoryPage({
             onClick={handleHomeClick}
             className="text-sm text-neutral-700 hover:text-neutral-950 font-black flex items-center gap-2"
           >
-            <ArrowLeft className="w-4 h-4" /> Jotra Interiors
+            <ArrowLeft className="w-4 h-4" /> {BUSINESS_NAME}
           </a>
 
           <nav className="flex flex-wrap gap-4 sm:gap-6 font-bold text-sm text-neutral-600 items-center" aria-label="Main categories">
@@ -100,8 +117,8 @@ export default function CategoryPage({
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-12 space-y-10">
         <section className="space-y-4">
-          <p className="text-xs font-black uppercase tracking-widest text-amber-600">
-            Jotra Interiors · Warri, Effurun &amp; Udu, Delta State
+          <p className="text-xs font-black uppercase tracking-widest text-red-800">
+            {BUSINESS_NAME} · Airport Road, Warri · Effurun &amp; Uvwie, Delta State
           </p>
           <h1 className="text-4xl md:text-6xl font-black tracking-tight text-neutral-900">
             {page.heading}
@@ -112,18 +129,19 @@ export default function CategoryPage({
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               onClick={onEnterShowroom}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black rounded-xl text-sm shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black rounded-xl text-sm shadow-sm transition-colors"
             >
-              <Hexagon className="w-4 h-4 fill-neutral-950" /> Enter Showroom
+              <Hexagon className="w-4 h-4 fill-white" /> Enter Showroom
             </button>
             <a
-              href={WHATSAPP_URL}
+              href={generalWaUrl}
               target="_blank"
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-sm shadow-sm transition-colors"
+              onClick={() => rpcJotraLogTenantInterest({ referralCode, action: 'whatsapp' })}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-neutral-900 hover:bg-neutral-800 text-white font-black rounded-xl text-sm shadow-sm transition-colors"
             >
-              <MessageCircle className="w-4 h-4" /> WhatsApp Jotra Interiors
+              <MessageCircle className="w-4 h-4" /> WhatsApp {BUSINESS_NAME}
             </a>
           </div>
         </section>
@@ -142,7 +160,7 @@ export default function CategoryPage({
 
           {loading ? (
             <div className="bg-white border border-neutral-200 rounded-2xl p-8 text-neutral-600 text-sm">
-              Loading {page.heading.toLowerCase()} products from the Jotra Interiors catalogue...
+              Loading {page.heading.toLowerCase()} products from the {BUSINESS_NAME} catalogue...
             </div>
           ) : categoryProducts.length === 0 ? (
             <div className="bg-white border border-neutral-200 rounded-2xl p-8 space-y-3">
@@ -150,13 +168,14 @@ export default function CategoryPage({
                 {page.heading} catalogue items are currently updated directly in our showroom database.
               </p>
               <p className="text-sm text-neutral-600">
-                {page.itemsSummary} Contact Jotra Interiors on WhatsApp to request current stock and prices.
+                {page.itemsSummary} Contact {BUSINESS_NAME} on WhatsApp for availability and details.
               </p>
               <a
-                href={WHATSAPP_URL}
+                href={generalWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 referrerPolicy="no-referrer"
+                onClick={() => rpcJotraLogTenantInterest({ referralCode, action: 'whatsapp' })}
                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl"
               >
                 Request Catalogue on WhatsApp
@@ -201,10 +220,22 @@ export default function CategoryPage({
                         </span>
                       )}
                       <a
-                        href={WHATSAPP_URL}
+                        href={buildJotraWhatsAppUrl(
+                          whatsappNumber,
+                          `Hello ${BUSINESS_NAME}, I am interested in ${product.name || page.heading}.`,
+                          referralCode
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                         referrerPolicy="no-referrer"
+                        onClick={() =>
+                          rpcJotraLogTenantInterest({
+                            referralCode,
+                            productId: product.id,
+                            productName: product.name || page.heading,
+                            action: 'whatsapp',
+                          })
+                        }
                         className="font-black text-emerald-700 hover:text-emerald-600"
                       >
                         Ask on WhatsApp →
@@ -218,11 +249,13 @@ export default function CategoryPage({
         </section>
       </main>
 
-      <footer className="bg-white border-t border-neutral-200 py-8 px-6">
+      <footer className="bg-white border-t border-neutral-200 py-8 px-6 pb-20">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-sm text-neutral-600">
-          <div>
-            <p className="font-black text-neutral-900">Jotra Interiors</p>
-            <p className="text-xs text-neutral-500">Serving Warri, Effurun and Udu, Delta State</p>
+          <div className="space-y-0.5">
+            <p className="font-black text-neutral-900">{BUSINESS_NAME}</p>
+            <p className="text-xs font-bold text-neutral-700">{BUSINESS_TAGLINE}</p>
+            <p className="text-xs text-neutral-500">Airport Road, Warri · Serving Warri, Effurun and Uvwie, Delta State</p>
+            <p className="text-[11px] text-neutral-500">{ALSO_SEARCHED_TEXT}</p>
           </div>
           <div className="flex flex-wrap gap-4 font-bold text-xs">
             <a href="/" onClick={handleHomeClick} className="hover:text-neutral-900">Home</a>
@@ -236,10 +269,16 @@ export default function CategoryPage({
                 {cat.navLabel}
               </a>
             ))}
-            <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="text-emerald-700 hover:text-emerald-600">
+            <a
+              href={generalWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => rpcJotraLogTenantInterest({ referralCode, action: 'whatsapp' })}
+              className="text-red-800 hover:text-red-700"
+            >
               WhatsApp
             </a>
-            <a href={FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:text-blue-600">
+            <a href={FACEBOOK_URL} target="_blank" rel="noopener noreferrer" className="text-neutral-700 hover:text-neutral-900">
               Facebook
             </a>
           </div>

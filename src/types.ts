@@ -24,7 +24,6 @@ export interface StaffMember {
   name: string;
   role: string;
   email?: string;
-  pin?: string;
   status: 'active' | 'inactive';
 }
 
