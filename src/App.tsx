@@ -135,6 +135,15 @@ export default function App() {
   );
   const [referralBannerCopied, setReferralBannerCopied] = useState(false);
   const [unrecognisedCodeMsg, setUnrecognisedCodeMsg] = useState<string | null>(null);
+  const [tenantLinkLookup, setTenantLinkLookup] = useState<{
+    code: string;
+    status: 'loading' | 'found' | 'not_found' | 'error';
+    tenant: JotraTenant | null;
+  } | null>(() =>
+    routeInfo.tenant ? { code: routeInfo.tenant, status: 'loading', tenant: null } : null
+  );
+  const tenantLookupSeqRef = React.useRef(0);
+  const tenantRetryTimerRef = React.useRef<number | null>(null);
   const [isInsideTenantSpace, setIsInsideTenantSpace] = useState<boolean>(false);
 
   const isStaffLoggedIn = Boolean(adminSession && !adminSession.must_change_pin);
@@ -193,6 +202,13 @@ export default function App() {
     };
   }, []);
 
+  const clearTenantRetryTimer = () => {
+    if (tenantRetryTimerRef.current !== null) {
+      window.clearTimeout(tenantRetryTimerRef.current);
+      tenantRetryTimerRef.current = null;
+    }
+  };
+
   const applyResolvedTenantBanner = (codeFallback: string, result: TenantLookupResult) => {
     if (result.status === 'found') {
       const codeToStore = (result.tenant.referral_code || codeFallback).trim().toUpperCase();
@@ -212,20 +228,56 @@ export default function App() {
     }
   };
 
-  // Resolve ?tenant=CODE directly from the database: never show "not recognised" while loading or on error
-  useEffect(() => {
-    if (!tenantParamCode) return;
-    const cleanCode = tenantParamCode.trim().toUpperCase();
+  const runSingleTenantLinkLookup = async (rawCode: string, retryOnceAfterDelay = false) => {
+    const cleanCode = (rawCode || '').trim().toUpperCase();
     if (!cleanCode) return;
-    let active = true;
+
+    clearTenantRetryTimer();
+    const seq = ++tenantLookupSeqRef.current;
+
     setUnrecognisedCodeMsg(null);
-    (async () => {
-      const result = await lookupTenantByCode(cleanCode);
-      if (!active) return;
+    setTenantLinkLookup({ code: cleanCode, status: 'loading', tenant: null });
+
+    const finish = (result: TenantLookupResult) => {
+      if (seq !== tenantLookupSeqRef.current) return;
+      if (result.status === 'found') {
+        setTenantLinkLookup({ code: cleanCode, status: 'found', tenant: result.tenant });
+      } else if (result.status === 'not_found') {
+        setTenantLinkLookup({ code: cleanCode, status: 'not_found', tenant: null });
+      } else {
+        setTenantLinkLookup({ code: cleanCode, status: 'error', tenant: null });
+      }
       applyResolvedTenantBanner(cleanCode, result);
-    })();
+    };
+
+    const firstAttempt = await lookupTenantByCode(cleanCode);
+    if (seq !== tenantLookupSeqRef.current) return;
+
+    if (firstAttempt.status === 'error' && retryOnceAfterDelay) {
+      await new Promise<void>((resolve) => {
+        tenantRetryTimerRef.current = window.setTimeout(() => {
+          tenantRetryTimerRef.current = null;
+          resolve();
+        }, 2000);
+      });
+      if (seq !== tenantLookupSeqRef.current) return;
+      const secondAttempt = await lookupTenantByCode(cleanCode);
+      finish(secondAttempt);
+      return;
+    }
+
+    finish(firstAttempt);
+  };
+
+  // Resolve ?tenant=CODE with exactly ONE direct request to jotra_tenants first
+  useEffect(() => {
+    if (!tenantParamCode) {
+      setTenantLinkLookup(null);
+      return;
+    }
+    runSingleTenantLinkLookup(tenantParamCode, false);
     return () => {
-      active = false;
+      clearTenantRetryTimer();
     };
   }, [tenantParamCode]);
 
@@ -1100,6 +1152,8 @@ export default function App() {
             adminSession={adminSession}
             onRequestLogin={() => openLoginModal('hubtenant')}
             initialCode={tenantParamCode}
+            initialLookupState={tenantLinkLookup}
+            onRetryInitialLookup={(code) => runSingleTenantLinkLookup(code, true)}
             onTenantLookupResolved={(code, result) => applyResolvedTenantBanner(code, result)}
             onSetReferralBanner={handleSetReferralFromTenant}
             onGoToShowroom={() => {

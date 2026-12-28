@@ -48,6 +48,12 @@ interface HubTenantProps {
   adminSession?: AdminSession | null;
   onRequestLogin?: () => void;
   initialCode?: string | null;
+  initialLookupState?: {
+    code: string;
+    status: 'loading' | 'found' | 'not_found' | 'error';
+    tenant: JotraTenant | null;
+  } | null;
+  onRetryInitialLookup?: (code: string) => void;
   onTenantLookupResolved?: (code: string, result: TenantLookupResult) => void;
   onSetReferralBanner?: (tenant: JotraTenant | null) => void;
   onGoToShowroom?: () => void;
@@ -82,6 +88,8 @@ export default function HubTenant({
   adminSession,
   onRequestLogin,
   initialCode, 
+  initialLookupState,
+  onRetryInitialLookup,
   onTenantLookupResolved,
   onSetReferralBanner,
   onGoToShowroom,
@@ -301,22 +309,54 @@ export default function HubTenant({
     }
   };
 
-  // Re-run direct lookup whenever initialCode changes (e.g. entering from entrance page or tapping Back)
+  // Mirror App's single direct ?tenant=CODE lookup when provided (zero duplicate requests)
   useEffect(() => {
     if (isManagerMode) return;
+    if (initialLookupState) {
+      if (initialLookupState.status === 'loading') {
+        setResolvingInitialTenant(true);
+        setTenantNotFound(null);
+        setTenantLoadError(null);
+        return;
+      }
+      if (initialLookupState.status === 'found' && initialLookupState.tenant) {
+        setPendingConfirmationTenant({ tenant: initialLookupState.tenant, source: 'referral' });
+        setTenantNotFound(null);
+        setTenantLoadError(null);
+        setResolvingInitialTenant(false);
+        // Load remaining storefronts quietly in the background AFTER the direct lookup finished
+        fetchActiveTenants()
+          .then(setTenants)
+          .catch(err => console.error('Error loading storefronts in background:', err));
+        return;
+      }
+      if (initialLookupState.status === 'not_found') {
+        setTenantNotFound(initialLookupState.code);
+        setTenantLoadError(null);
+        setResolvingInitialTenant(false);
+        return;
+      }
+      setTenantNotFound(null);
+      setTenantLoadError(initialLookupState.code);
+      setResolvingInitialTenant(false);
+      return;
+    }
+
     const codeToResolve = (initialCode || '').trim().toUpperCase() || readTenantCodeFromUrl();
     if (codeToResolve) {
-      runTenantCodeLookup(codeToResolve, false);
-      fetchActiveTenants()
-        .then(setTenants)
-        .catch(err => console.error('Error loading storefronts in background:', err));
+      // Fallback only if HubTenant is ever rendered standalone without App's initialLookupState
+      runTenantCodeLookup(codeToResolve, false).then(() => {
+        fetchActiveTenants()
+          .then(setTenants)
+          .catch(err => console.error('Error loading storefronts in background:', err));
+      });
     } else {
       loadTenants(true);
     }
     return () => {
       clearRetryTimer();
     };
-  }, [initialCode]);
+  }, [initialCode, initialLookupState]);
 
   // Load full tenant list when Manager Mode opens
   useEffect(() => {
@@ -1369,7 +1409,13 @@ export default function HubTenant({
           <div className="pt-2 space-y-2.5">
             <button
               type="button"
-              onClick={() => runTenantCodeLookup(tenantLoadError, true)}
+              onClick={() => {
+                if (onRetryInitialLookup) {
+                  onRetryInitialLookup(tenantLoadError);
+                } else {
+                  runTenantCodeLookup(tenantLoadError, true);
+                }
+              }}
               className="w-full py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
             >
               <RefreshCw className="w-4 h-4" />

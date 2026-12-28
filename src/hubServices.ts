@@ -418,7 +418,10 @@ function escapeIlikePattern(value: string): string {
 
 export async function lookupTenantByCode(code: string): Promise<TenantLookupResult> {
   const clean = (code || '').trim();
+  const displayCode = clean.toUpperCase();
+  console.log(`tenant lookup start ${displayCode}`);
   if (!clean) {
+    console.log('tenant lookup result rows=0');
     return { status: 'not_found', tenant: null };
   }
 
@@ -428,21 +431,30 @@ export async function lookupTenantByCode(code: string): Promise<TenantLookupResu
       .from('jotra_tenants')
       .select('*')
       .ilike('referral_code', pattern)
-      .ilike('status', 'active')
       .limit(1);
 
     if (error) {
-      console.error('Error looking up tenant by referral_code:', clean, error);
+      console.error('Error looking up tenant by referral_code:', displayCode, error);
+      console.log('tenant lookup result rows=0 (error)');
       return { status: 'error', tenant: null, error };
     }
 
-    if (Array.isArray(data) && data.length > 0) {
-      return { status: 'found', tenant: data[0] as JotraTenant };
+    const rows = Array.isArray(data) ? data : [];
+    console.log(`tenant lookup result rows=${rows.length}`);
+
+    if (rows.length > 0) {
+      const tenant = rows[0] as JotraTenant;
+      const normalizedStatus = String(tenant.status ?? '').trim().toLowerCase();
+      if (normalizedStatus === 'active') {
+        return { status: 'found', tenant };
+      }
+      return { status: 'not_found', tenant: null };
     }
 
     return { status: 'not_found', tenant: null };
   } catch (err) {
-    console.error('Network error looking up tenant by referral_code:', clean, err);
+    console.error('Network error looking up tenant by referral_code:', displayCode, err);
+    console.log('tenant lookup result rows=0 (error)');
     return { status: 'error', tenant: null, error: err };
   }
 }

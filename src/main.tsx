@@ -62,6 +62,28 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+// Ensure no stale service worker or browser Cache Storage serves an old build or tenant list
+if (typeof window !== 'undefined') {
+  try {
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      navigator.serviceWorker.getRegistrations().then((registrations) => {
+        registrations.forEach((registration) => {
+          registration.unregister().catch(() => {});
+        });
+      }).catch(() => {});
+    }
+    if ('caches' in window && typeof window.caches.keys === 'function') {
+      window.caches.keys().then((keys) => {
+        keys.forEach((key) => {
+          window.caches.delete(key).catch(() => {});
+        });
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore storage/service-worker access errors
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
