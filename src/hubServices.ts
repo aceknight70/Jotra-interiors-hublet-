@@ -77,6 +77,20 @@ export function getTenantLogo(
   return null;
 }
 
+/**
+ * Single helper to determine if a tenant is an affiliate tenant.
+ * No extra database column is used: a tenant whose category starts
+ * with "Affiliate" (case-insensitive) is treated as an affiliate.
+ */
+export function isAffiliateTenant(
+  tenant?: { category?: string | null } | null
+): boolean {
+  return Boolean(
+    tenant?.category &&
+      tenant.category.trim().toLowerCase().startsWith('affiliate')
+  );
+}
+
 export interface JotraTenantProduct {
   id?: string;
   tenant_id: string;
@@ -89,6 +103,62 @@ export interface JotraTenantProduct {
   in_stock: boolean;
   date_added?: string;
   updated_at?: string;
+}
+
+/**
+ * Pick a local sample image from /public/samples/ for an apparel product
+ * that has no uploaded photo_url yet. Returns null for unrelated items
+ * (such as Industrial Metal Breaker Box) so they keep their neutral placeholder.
+ */
+export function getTenantProductSampleImage(
+  product?: Pick<JotraTenantProduct, 'product_name' | 'category' | 'photo_url'> | null
+): string | null {
+  if (!product) return null;
+  if (product.photo_url && product.photo_url.trim()) return null;
+
+  const text = `${product.product_name || ''} ${product.category || ''}`.toLowerCase();
+
+  // Never apply clothing samples to electrical/hardware/building items
+  if (/\b(breaker|electrical|distribution|metal box|switchgear|cable|wire|conduit|door|gate|furniture|ceiling|tile|paint|cement|lamp|light)\b/.test(text)) {
+    return null;
+  }
+
+  // Folded pack / set takes priority for multi-packs and bundles
+  if (/\b(pack|packs|set|sets|bundle|bundles|dozen)\b/.test(text)) {
+    return '/samples/folded-pack.jpg';
+  }
+
+  // Boxer briefs / briefs
+  if (/boxer[\s-]*brief|\bbrief(s)?\b/.test(text)) {
+    return '/samples/boxer-briefs.jpg';
+  }
+
+  // Boxers
+  if (/\bboxer(s)?\b/.test(text)) {
+    return '/samples/boxers.jpg';
+  }
+
+  // Singlets / vests / tanks
+  const isSinglet = /\b(singlet|singlets|vest|vests|tank|tanks)\b/.test(text);
+  if (isSinglet) {
+    if (/\brib(bed)?\b/.test(text)) {
+      return '/samples/ribbed-singlet.jpg';
+    }
+    if (/\b(sport|sports|athletic|gym|mesh|dri[\s-]*fit|dry[\s-]*fit|performance|training|running)\b/.test(text)) {
+      return '/samples/sports-singlet.jpg';
+    }
+    return '/samples/white-singlet.jpg';
+  }
+
+  // Shorts
+  if (/\bshort(s)?\b/.test(text)) {
+    if (/\b(sport|sports|athletic|gym|mesh|dri[\s-]*fit|dry[\s-]*fit|performance|training|running)\b/.test(text)) {
+      return '/samples/sports-shorts.jpg';
+    }
+    return '/samples/casual-shorts.jpg';
+  }
+
+  return null;
 }
 
 export interface JotraTenantOrder {
@@ -481,6 +551,27 @@ export async function updateTenantPhotoSlot(tenantId: string, slotIndex: number,
 
   if (updateError) throw updateError;
   return currentPhotos;
+}
+
+/**
+ * Replace the tenant's full cleaned photos list (max 30 pictures).
+ * First picture in the array is always the storefront cover photo.
+ */
+export const MAX_TENANT_PHOTOS = 30;
+
+export async function saveTenantPhotos(tenantId: string, photos: string[]): Promise<string[]> {
+  const cleaned = photos
+    .map((u) => (typeof u === 'string' ? u.trim() : ''))
+    .filter((u) => u.length > 0)
+    .slice(0, MAX_TENANT_PHOTOS);
+
+  const { error: updateError } = await supabase
+    .from('jotra_tenants')
+    .update({ photos: cleaned })
+    .eq('id', tenantId);
+
+  if (updateError) throw updateError;
+  return cleaned;
 }
 
 /**

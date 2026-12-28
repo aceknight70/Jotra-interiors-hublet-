@@ -9,6 +9,7 @@ import {
   deleteAlly, uploadTenantPhoto, logAllyReferral, getAllyByCode
 } from '../hubServices';
 import { AdminSession } from '../jotraSecurity';
+import { PUBLIC_BASE_URL as SHARED_PUBLIC_BASE_URL } from '../seoConfig';
 
 interface HubAllyProps {
   onBack?: () => void;
@@ -22,19 +23,12 @@ interface HubAllyProps {
   setIsManagerAuthenticated?: (v: boolean) => void;
 }
 
-// Public base URL setting for shareable links; falls back to window.location.origin if empty
-export const PUBLIC_BASE_URL = "https://jotra-interiors.hublet.cc";
+export const PUBLIC_BASE_URL = SHARED_PUBLIC_BASE_URL.replace(/\/+$/, '');
 
-export const getAllyBaseUrl = () => {
-  const custom = (PUBLIC_BASE_URL || '').trim();
-  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-  const rawBase = custom || origin;
-  return rawBase.replace(/\/+$/, '');
-};
+export const getAllyBaseUrl = () => PUBLIC_BASE_URL;
 
 export const getAllyShareableLink = (code: string) => {
-  const base = getAllyBaseUrl();
-  return `${base}/?ally=${encodeURIComponent(code || '')}`;
+  return `${PUBLIC_BASE_URL}/?ally=${encodeURIComponent((code || '').trim())}`;
 };
 
 export default function HubAlly({ 

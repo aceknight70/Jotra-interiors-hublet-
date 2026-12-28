@@ -1,4 +1,5 @@
-export const SITE_URL = 'https://jotra-interiors.hublet.cc';
+export const PUBLIC_BASE_URL = 'https://jotra-interior.hublet.cc'.replace(/\/+$/, '');
+export const SITE_URL = PUBLIC_BASE_URL;
 export const BUSINESS_NAME = 'Jotra Interior';
 export const BUSINESS_TAGLINE =
   'King of Doors, Imported Builders and Imported Turkish Furniture';
@@ -25,7 +26,7 @@ export const INSTAGRAM_URL = 'https://www.instagram.com/jotrainteriorofficial';
 // Leave empty to hide the TikTok button until an official URL is ready.
 export const TIKTOK_URL = '';
 export const WEBSITE_URLS = [
-  { label: 'www.jotrainteriors.com.ng', href: 'https://www.jotrainteriors.com.ng/' },
+  { label: 'www.jotrainterior.com.ng', href: 'https://www.jotrainterior.com.ng/' },
 ];
 
 export interface SeoCategoryPage {
@@ -128,7 +129,7 @@ export const LOCAL_BUSINESS_JSON_LD = {
   '@type': 'LocalBusiness',
   name: BUSINESS_NAME,
   description: BUSINESS_DESCRIPTION,
-  url: SITE_URL,
+  url: 'https://www.jotrainterior.com.ng/',
   telephone: BUSINESS_PHONE,
   address: {
     '@type': 'PostalAddress',

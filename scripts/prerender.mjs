@@ -126,9 +126,85 @@ async function syncBusinessPhoneIntoHtmlFiles(phoneConfig) {
   }
 }
 
+async function readPublicBaseUrl() {
+  try {
+    const seoConfig = await fs.readFile(path.resolve(process.cwd(), 'src', 'seoConfig.ts'), 'utf8');
+    const match = seoConfig.match(/export const PUBLIC_BASE_URL\s*=\s*['"]([^'"]+)['"]/);
+    if (match) {
+      return match[1].trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore if unavailable
+  }
+  return null;
+}
+
+const SITE_PAGES = [
+  { file: path.join(DIST_DIR, 'index.html'), routePath: '/' },
+  { file: path.join(DIST_DIR, 'storefront', 'index.html'), routePath: '/storefront' },
+  { file: path.join(DIST_DIR, 'doors', 'index.html'), routePath: '/doors' },
+  { file: path.join(DIST_DIR, 'turkish-furniture', 'index.html'), routePath: '/turkish-furniture' },
+  { file: path.join(DIST_DIR, 'ceilings-and-decor', 'index.html'), routePath: '/ceilings-and-decor' },
+];
+
+async function syncPublicBaseUrlIntoBuildOutputs(baseUrl) {
+  if (!baseUrl) return;
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+
+  // Sync canonical and og:url in every built HTML page (leave LocalBusiness url untouched)
+  for (const page of SITE_PAGES) {
+    const fullUrl = `${cleanBase}${page.routePath === '/' ? '/' : page.routePath}`;
+    try {
+      const html = await fs.readFile(page.file, 'utf8');
+      const next = html
+        .replace(
+          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+          `<link rel="canonical" href="${fullUrl}" />`
+        )
+        .replace(
+          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:url" content="${fullUrl}" />`
+        );
+      if (next !== html) {
+        await fs.writeFile(page.file, next, 'utf8');
+      }
+    } catch {
+      // skip missing files
+    }
+  }
+
+  // Sync dist/sitemap.xml from the single PUBLIC_BASE_URL setting
+  const sitemapXml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...SITE_PAGES.map(
+      (page) =>
+        `  <url>\n    <loc>${cleanBase}${page.routePath === '/' ? '/' : page.routePath}</loc>\n  </url>`
+    ),
+    '</urlset>',
+    '',
+  ].join('\n');
+  try {
+    await fs.writeFile(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
+  } catch {
+    // skip if dist missing
+  }
+
+  // Sync dist/robots.txt from the single PUBLIC_BASE_URL setting
+  const robotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${cleanBase}/sitemap.xml\n`;
+  try {
+    await fs.writeFile(path.join(DIST_DIR, 'robots.txt'), robotsTxt, 'utf8');
+  } catch {
+    // skip if dist missing
+  }
+}
+
 async function main() {
   const phoneConfig = await readJotraPhoneConfig();
   await syncBusinessPhoneIntoHtmlFiles(phoneConfig);
+
+  const publicBaseUrl = await readPublicBaseUrl();
+  await syncPublicBaseUrlIntoBuildOutputs(publicBaseUrl);
 
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();

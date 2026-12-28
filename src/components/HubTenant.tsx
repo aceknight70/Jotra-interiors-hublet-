@@ -3,21 +3,22 @@ import {
   Store, UserCheck, Phone, MessageSquare, Plus, Edit2, Trash2, 
   ArrowLeft, Search, CheckCircle, ShieldCheck, Share2, Upload, Lock,
   ShoppingBag, Image as ImageIcon, DollarSign, PackageCheck, AlertCircle,
-  Truck, Check, Clock, Eye, RefreshCw, KeyRound, ChevronRight, X, Link2
+  Truck, Check, Clock, Eye, RefreshCw, KeyRound, ChevronRight, X, Link2, Camera
 } from 'lucide-react';
 import { 
   JotraTenant, JotraTenantProduct, JotraTenantOrder, JotraTenantCommission,
   JotraMasterNotification, fetchActiveTenants, fetchAllTenants, getTenantByCode,
-  saveTenant, deleteTenant, logTenantTraffic, updateTenantPhotoSlot,
+  saveTenant, deleteTenant, logTenantTraffic, saveTenantPhotos, MAX_TENANT_PHOTOS,
   fetchTenantProducts, saveTenantProduct, deleteTenantProduct, createTenantOrder,
   fetchTenantOrders, updateTenantOrderStatus, fetchTenantCommissions, fetchAllCommissions,
   recordCommission, updateCommissionStatus, fetchMasterNotifications, markNotificationSeen,
-  uploadTenantPhoto, getTenantLogo
+  uploadTenantPhoto, getTenantLogo, isAffiliateTenant, getTenantProductSampleImage
 } from '../hubServices';
 import {
   AdminSession,
   INTEREST_ACTION_LABELS,
   InterestReportRow,
+  buildJotraWhatsAppUrl,
   rpcJotraAdminAddManager,
   rpcJotraAdminInterestReport,
   rpcJotraAdminSetContactWhatsapp,
@@ -30,8 +31,15 @@ import {
 } from '../jotraSecurity';
 import MyProofPage from './MyProofPage';
 import TenantProofReview from './TenantProofReview';
+import AffiliateCatalogue from './AffiliateCatalogue';
+import { compressTenantPhoto } from '../utils/upload';
 import { supabase } from '../supabase';
-import { BUSINESS_NAME, BUSINESS_PHONE, BUSINESS_TAGLINE } from '../seoConfig';
+import {
+  BUSINESS_NAME,
+  BUSINESS_PHONE,
+  BUSINESS_TAGLINE,
+  PUBLIC_BASE_URL as SHARED_PUBLIC_BASE_URL,
+} from '../seoConfig';
 
 interface HubTenantProps {
   onBack?: () => void;
@@ -48,19 +56,13 @@ interface HubTenantProps {
   onWhatsappNumberChanged?: (num: string) => void;
 }
 
-// Public base URL setting for shareable links; falls back to window.location.origin if empty
-export const PUBLIC_BASE_URL = "https://jotra-interiors.hublet.cc";
+export const PUBLIC_BASE_URL = SHARED_PUBLIC_BASE_URL.replace(/\/+$/, '');
 
-export const getTenantBaseUrl = () => {
-  const custom = (PUBLIC_BASE_URL || '').trim();
-  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-  const rawBase = custom || origin;
-  return rawBase.replace(/\/+$/, '');
-};
+export const getTenantBaseUrl = () => PUBLIC_BASE_URL;
 
 export const getTenantShareableLink = (code: string) => {
-  const base = getTenantBaseUrl();
-  return `${base}/?tenant=${encodeURIComponent(code || '')}`;
+  const cleanCode = (code || '').trim().toUpperCase();
+  return `${PUBLIC_BASE_URL}/?tenant=${encodeURIComponent(cleanCode)}`;
 };
 
 const JOTRA_LOGO_SRC = '/jotra-logo.jpg';
@@ -128,13 +130,21 @@ export default function HubTenant({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
+  const [lastOrderWhatsAppUrl, setLastOrderWhatsAppUrl] = useState<string>('');
 
   // Tenant Admin / Manager Data
   const [tenantOrders, setTenantOrders] = useState<JotraTenantOrder[]>([]);
   const [tenantCommissions, setTenantCommissions] = useState<JotraTenantCommission[]>([]);
   const [editingProduct, setEditingProduct] = useState<Partial<JotraTenantProduct> | null>(null);
+  const [editProductError, setEditProductError] = useState('');
+  const [photoPickerProduct, setPhotoPickerProduct] = useState<JotraTenantProduct | null>(null);
+  const [photoPickerBusy, setPhotoPickerBusy] = useState(false);
+  const [photoPickerError, setPhotoPickerError] = useState('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  const [uploadingSlotIndex, setUploadingSlotIndex] = useState<number | null>(null);
+  const [shopPhotoBusyKey, setShopPhotoBusyKey] = useState<string | null>(null);
+  const [shopPhotoError, setShopPhotoError] = useState('');
+  const [shopPhotoNotice, setShopPhotoNotice] = useState('');
+  const [showOwnerPanel, setShowOwnerPanel] = useState(false);
 
   // Master / Manager Hub state
   const [isManagerMode, setIsManagerMode] = useState(false);
@@ -313,9 +323,16 @@ export default function HubTenant({
     setPinError('');
     setActiveTab('gallery');
     setOwnerSubTab('dashboard');
+    setShowOwnerPanel(false);
+    setShopPhotoError('');
+    setShopPhotoNotice('');
     
-    // Load products
-    fetchTenantProducts(selectedTenant.id).then(setTenantProducts);
+    // Load products only for non-affiliate tenants
+    if (isAffiliateTenant(selectedTenant)) {
+      setTenantProducts([]);
+    } else {
+      fetchTenantProducts(selectedTenant.id).then(setTenantProducts);
+    }
   }, [selectedTenant?.id]);
 
   // Tell parent when customer is inside a tenant's own space
@@ -362,7 +379,7 @@ export default function HubTenant({
       // Log traffic
       await logTenantTraffic(tenant.id, source);
       setSelectedTenant(tenant);
-      if (onSetReferralBanner && source === 'referral') {
+      if (onSetReferralBanner && (source === 'referral' || isAffiliateTenant(tenant))) {
         onSetReferralBanner(tenant);
       }
     } else {
@@ -494,26 +511,150 @@ export default function HubTenant({
     setChangeTenantPinSuccess('');
   };
 
-  // Upload Photo to Gallery slot (survives logout & across devices)
-  const handleSlotPhotoUpload = async (slotIndex: number, file: File) => {
+  const getCleanTenantPhotos = (tenant?: JotraTenant | null): string[] => {
+    if (!tenant || !Array.isArray(tenant.photos)) return [];
+    return tenant.photos
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u) => u.length > 0);
+  };
+
+  const syncUpdatedTenantPhotos = (tenantId: string, updatedPhotos: string[]) => {
+    setSelectedTenant((prev) =>
+      prev && prev.id === tenantId ? { ...prev, photos: updatedPhotos } : prev
+    );
+    setTenants((prev) =>
+      prev.map((t) => (t.id === tenantId ? { ...t, photos: updatedPhotos } : t))
+    );
+  };
+
+  // Add a new shop photo (shrinks to <= 1200px wide & ~300KB, uploads to jotra-tenant-photos, max 30)
+  const handleAddShopPhoto = async (file: File) => {
     if (!selectedTenant) return;
-    setUploadingSlotIndex(slotIndex);
-    try {
-      const publicUrl = await uploadTenantPhoto(file);
-      const updatedPhotos = await updateTenantPhotoSlot(selectedTenant.id, slotIndex, publicUrl);
-      setSelectedTenant({ ...selectedTenant, photos: updatedPhotos });
-    } catch (err: any) {
-      alert('Photo upload failed: ' + err.message);
-    } finally {
-      setUploadingSlotIndex(null);
+    setShopPhotoError('');
+    setShopPhotoNotice('');
+    const current = getCleanTenantPhotos(selectedTenant);
+    if (current.length >= MAX_TENANT_PHOTOS) {
+      setShopPhotoError(`You can upload up to ${MAX_TENANT_PHOTOS} photos. Remove one before adding another.`);
+      return;
     }
+    setShopPhotoBusyKey('add');
+    try {
+      const compressed = await compressTenantPhoto(file);
+      const publicUrl = await uploadTenantPhoto(compressed);
+      const updatedPhotos = await saveTenantPhotos(selectedTenant.id, [...current, publicUrl]);
+      syncUpdatedTenantPhotos(selectedTenant.id, updatedPhotos);
+      setShopPhotoNotice(
+        updatedPhotos.length === 1
+          ? 'Photo added and set as your storefront cover.'
+          : 'Photo added to your shop photos.'
+      );
+    } catch (err: any) {
+      setShopPhotoError(
+        err?.message
+          ? `Could not upload your photo. ${err.message}`
+          : 'Could not upload your photo. Please check your connection and try again.'
+      );
+    } finally {
+      setShopPhotoBusyKey(null);
+    }
+  };
+
+  // Replace an existing shop photo at index
+  const handleReplaceShopPhoto = async (photoIndex: number, file: File) => {
+    if (!selectedTenant) return;
+    setShopPhotoError('');
+    setShopPhotoNotice('');
+    setShopPhotoBusyKey(`replace-${photoIndex}`);
+    try {
+      const current = getCleanTenantPhotos(selectedTenant);
+      const compressed = await compressTenantPhoto(file);
+      const publicUrl = await uploadTenantPhoto(compressed);
+      const next = [...current];
+      next[photoIndex] = publicUrl;
+      const updatedPhotos = await saveTenantPhotos(selectedTenant.id, next);
+      syncUpdatedTenantPhotos(selectedTenant.id, updatedPhotos);
+      setShopPhotoNotice('Photo replaced.');
+    } catch (err: any) {
+      setShopPhotoError(
+        err?.message
+          ? `Could not replace this photo. ${err.message}`
+          : 'Could not replace this photo. Please try again.'
+      );
+    } finally {
+      setShopPhotoBusyKey(null);
+    }
+  };
+
+  // Remove a shop photo at index
+  const handleRemoveShopPhoto = async (photoIndex: number) => {
+    if (!selectedTenant) return;
+    setShopPhotoError('');
+    setShopPhotoNotice('');
+    setShopPhotoBusyKey(`remove-${photoIndex}`);
+    try {
+      const current = getCleanTenantPhotos(selectedTenant);
+      const next = current.filter((_, idx) => idx !== photoIndex);
+      const updatedPhotos = await saveTenantPhotos(selectedTenant.id, next);
+      syncUpdatedTenantPhotos(selectedTenant.id, updatedPhotos);
+      setShopPhotoNotice('Photo removed.');
+    } catch (err: any) {
+      setShopPhotoError(
+        err?.message
+          ? `Could not remove this photo. ${err.message}`
+          : 'Could not remove this photo. Please try again.'
+      );
+    } finally {
+      setShopPhotoBusyKey(null);
+    }
+  };
+
+  // Move any shop photo to index 0 so it becomes the storefront cover photo
+  const handleMakeCoverPhoto = async (photoIndex: number) => {
+    if (!selectedTenant || photoIndex <= 0) return;
+    setShopPhotoError('');
+    setShopPhotoNotice('');
+    setShopPhotoBusyKey(`cover-${photoIndex}`);
+    try {
+      const current = getCleanTenantPhotos(selectedTenant);
+      const chosen = current[photoIndex];
+      if (!chosen) return;
+      const next = [chosen, ...current.filter((_, idx) => idx !== photoIndex)];
+      const updatedPhotos = await saveTenantPhotos(selectedTenant.id, next);
+      syncUpdatedTenantPhotos(selectedTenant.id, updatedPhotos);
+      setShopPhotoNotice('Cover photo updated.');
+    } catch (err: any) {
+      setShopPhotoError(
+        err?.message
+          ? `Could not set this as the cover photo. ${err.message}`
+          : 'Could not set this as the cover photo. Please try again.'
+      );
+    } finally {
+      setShopPhotoBusyKey(null);
+    }
+  };
+
+  const hasEnteredProductPrice = (price?: number | string | null): boolean => {
+    if (price === null || price === undefined || String(price).trim() === '') return false;
+    const numeric = Number(price);
+    return Number.isFinite(numeric) && numeric > 0;
   };
 
   // Customer Order calculation
   const calculatedOrderTotal = () => {
-    if (!orderingProduct?.price) return null;
+    if (!hasEnteredProductPrice(orderingProduct?.price)) return null;
     const qty = parseFloat(orderQuantity) || 0;
-    return qty * orderingProduct.price;
+    return qty * Number(orderingProduct!.price);
+  };
+
+  const resetOrderModal = () => {
+    setOrderSuccess(false);
+    setOrderingProduct(null);
+    setLastOrderWhatsAppUrl('');
+    setOrderQuantity('1');
+    setCustomerName('');
+    setCustomerPhone('');
+    setDeliveryAddress('');
+    setDeliveryRequested(false);
   };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -535,13 +676,14 @@ export default function HubTenant({
 
     setOrderSubmitting(true);
     try {
+      const hasPrice = hasEnteredProductPrice(orderingProduct.price);
       await createTenantOrder({
         tenant_id: selectedTenant.id,
         product_id: orderingProduct.id,
         product_name_snapshot: orderingProduct.product_name,
         unit_snapshot: orderingProduct.unit,
         quantity: qty,
-        price_per_unit_snapshot: orderingProduct.price ?? null,
+        price_per_unit_snapshot: hasPrice ? Number(orderingProduct.price) : null,
         total_amount: calculatedOrderTotal(),
         customer_name: customerName,
         customer_phone: customerPhone,
@@ -555,16 +697,24 @@ export default function HubTenant({
         productName: orderingProduct.product_name,
         action: 'add_to_order',
       });
+
+      const orderLines = [
+        `Hello ${selectedTenant.tenant_name}, I would like to order:`,
+        `${orderingProduct.product_name} (${qty} ${orderingProduct.unit})`,
+        hasPrice
+          ? `Price: ₦${Number(orderingProduct.price).toLocaleString()} per ${orderingProduct.unit}`
+          : 'Please send me the price.',
+        `Name: ${customerName.trim()}`,
+        `Phone: ${customerPhone.trim()}`,
+      ];
+      if (deliveryRequested && deliveryAddress.trim()) {
+        orderLines.push(`Delivery address: ${deliveryAddress.trim()}`);
+      }
+      const waTarget = selectedTenant.contact_info?.whatsapp || jotraWhatsappNumber;
+      setLastOrderWhatsAppUrl(
+        buildJotraWhatsAppUrl(waTarget, orderLines.join('\n'), selectedTenant.referral_code)
+      );
       setOrderSuccess(true);
-      setTimeout(() => {
-        setOrderSuccess(false);
-        setOrderingProduct(null);
-        setOrderQuantity('1');
-        setCustomerName('');
-        setCustomerPhone('');
-        setDeliveryAddress('');
-        setDeliveryRequested(false);
-      }, 2500);
     } catch (err: any) {
       alert('Failed to place order: ' + err.message);
     } finally {
@@ -572,23 +722,81 @@ export default function HubTenant({
     }
   };
 
+  // Product photo Tap-to-Change (tenant only)
+  const handleSelectShopPhotoForProduct = async (photoUrl: string) => {
+    if (!selectedTenant || !photoPickerProduct || !isTenantAuthenticated) return;
+    setPhotoPickerBusy(true);
+    setPhotoPickerError('');
+    try {
+      await saveTenantProduct({
+        ...photoPickerProduct,
+        tenant_id: selectedTenant.id,
+        photo_url: photoUrl,
+      });
+      const updated = await fetchTenantProducts(selectedTenant.id);
+      setTenantProducts(updated);
+      setPhotoPickerProduct(null);
+    } catch (err: any) {
+      setPhotoPickerError(
+        err?.message
+          ? `Could not update the product picture. ${err.message}`
+          : 'Could not update the product picture. Please try again.'
+      );
+    } finally {
+      setPhotoPickerBusy(false);
+    }
+  };
+
+  const handleUploadNewPhotoForProduct = async (file: File) => {
+    if (!selectedTenant || !photoPickerProduct || !isTenantAuthenticated) return;
+    setPhotoPickerBusy(true);
+    setPhotoPickerError('');
+    try {
+      const compressed = await compressTenantPhoto(file);
+      const url = await uploadTenantPhoto(compressed);
+      await saveTenantProduct({
+        ...photoPickerProduct,
+        tenant_id: selectedTenant.id,
+        photo_url: url,
+      });
+      const updated = await fetchTenantProducts(selectedTenant.id);
+      setTenantProducts(updated);
+      setPhotoPickerProduct(null);
+    } catch (err: any) {
+      setPhotoPickerError(
+        err?.message
+          ? `Could not upload the new picture. ${err.message}`
+          : 'Could not upload the new picture. Please try again.'
+      );
+    } finally {
+      setPhotoPickerBusy(false);
+    }
+  };
+
   // Product CRUD
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTenant || !editingProduct?.product_name) return;
+    setEditProductError('');
     try {
       await saveTenantProduct({
         ...editingProduct,
         tenant_id: selectedTenant.id,
-        product_name: editingProduct.product_name,
+        product_name: editingProduct.product_name.trim(),
+        price: hasEnteredProductPrice(editingProduct.price) ? Number(editingProduct.price) : null,
         unit: editingProduct.unit || 'piece',
+        category: editingProduct.category ?? null,
         in_stock: editingProduct.in_stock ?? true
       } as JotraTenantProduct);
       setEditingProduct(null);
       const updated = await fetchTenantProducts(selectedTenant.id);
       setTenantProducts(updated);
     } catch (err: any) {
-      alert('Failed to save product: ' + err.message);
+      setEditProductError(
+        err?.message
+          ? `Could not save product. ${err.message}`
+          : 'Could not save product. Please try again.'
+      );
     }
   };
 
@@ -1208,9 +1416,16 @@ export default function HubTenant({
       {/* ========================================================================= */}
       {/* VIEW B: TENANT MINI-SPACE (White Jotra Banner, Header, Tabs) */}
       {/* ========================================================================= */}
-      {selectedTenant && !isManagerMode && (
+      {selectedTenant && !isManagerMode && (() => {
+        const realPhotos = getCleanTenantPhotos(selectedTenant);
+        const coverPhoto = realPhotos[0] || '';
+        const logo = getTenantLogo(selectedTenant);
+        const isAffiliate = isAffiliateTenant(selectedTenant);
+        const cleanReferralCode = (selectedTenant.referral_code || '').trim().toUpperCase();
+
+        return (
         <div className="space-y-5">
-          {/* WHITE JOTRA INTERIOR BANNER WITH LOGO, 3 PRODUCT PICTURES & SHOWROOM BUTTON */}
+          {/* 1. WHITE JOTRA INTERIOR BANNER WITH "ENTER JOTRA INTERIOR SHOWROOM" */}
           <div className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 shadow-md space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
@@ -1261,246 +1476,161 @@ export default function HubTenant({
             )}
           </div>
 
-          {/* Tenant Space Header Card */}
-          <div className="bg-white border border-neutral-200 rounded-3xl p-5 sm:p-8 shadow-sm">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-              <div className="flex items-start gap-4 min-w-0">
-                {(() => {
-                  const logo = getTenantLogo(selectedTenant);
-                  return logo ? (
-                    <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden flex items-center justify-center shadow-md flex-shrink-0 ${logo.containerClass}`}>
+          {/* 2. COVER PHOTO (or maroon fallback panel) + OVERLAPPING ROUND LOGO + TENANT DETAILS */}
+          <div className="bg-white border border-neutral-200 rounded-3xl overflow-hidden shadow-sm">
+            {/* Large Cover Photo or Neat Jotra Maroon Fallback Panel */}
+            {coverPhoto ? (
+              <div
+                onClick={() => setLightboxImage(coverPhoto)}
+                className="relative w-full h-52 sm:h-72 md:h-80 bg-neutral-100 cursor-pointer overflow-hidden"
+              >
+                <img
+                  src={coverPhoto}
+                  alt={`${selectedTenant.tenant_name} cover photo`}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="w-full h-48 sm:h-60 bg-[#6B0F1A] text-white flex flex-col items-center justify-center px-6 text-center gap-3">
+                {logo ? (
+                  <div className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden flex items-center justify-center shadow-lg ring-2 ring-white/40 ${logo.containerClass}`}>
+                    <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-white text-2xl sm:text-3xl font-black">
+                    {selectedTenant.tenant_name.charAt(0)}
+                  </div>
+                )}
+                <div className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                  {selectedTenant.tenant_name}
+                </div>
+              </div>
+            )}
+
+            {/* Overlapping Round Logo + Name, Category, Description, Affiliate Line, Referral Code, Actions */}
+            <div className="px-5 sm:px-8 pb-6">
+              <div className="flex flex-col items-start">
+                <div className="-mt-10 sm:-mt-12 mb-3 relative z-10">
+                  {logo ? (
+                    <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden flex items-center justify-center shadow-lg ring-4 ring-white ${logo.containerClass}`}>
                       <img src={logo.src} alt={logo.alt} className={logo.imgClass} />
                     </div>
                   ) : (
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#6B0F1A] flex items-center justify-center text-white text-2xl sm:text-3xl font-black shadow-md flex-shrink-0">
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#6B0F1A] flex items-center justify-center text-white text-3xl font-black shadow-lg ring-4 ring-white">
                       {selectedTenant.tenant_name.charAt(0)}
-                    </div>
-                  );
-                })()}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-black tracking-widest uppercase px-2.5 py-0.5 rounded-full bg-red-50 text-[#6B0F1A] border border-red-200">
-                      Resident Mini-Storefront
-                    </span>
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-neutral-900 mt-1.5 break-words">
-                    {selectedTenant.tenant_name}
-                  </h2>
-                  {selectedTenant.category && (
-                    <p className="text-xs font-bold text-[#6B0F1A] uppercase tracking-wider">
-                      {selectedTenant.category}
-                    </p>
-                  )}
-                  {selectedTenant.description && (
-                    <p className="text-sm text-neutral-700 mt-2 max-w-2xl leading-relaxed">
-                      {selectedTenant.description}
-                    </p>
-                  )}
-
-                  {/* Referral Code with Copy button */}
-                  {selectedTenant.referral_code && (
-                    <div className="mt-3 inline-flex flex-wrap items-center gap-2 bg-neutral-100 border border-neutral-300 rounded-xl px-3 py-1.5">
-                      <span className="text-[11px] font-bold text-neutral-600 uppercase tracking-wider">
-                        Referral Code:
-                      </span>
-                      <span className="font-mono text-xs sm:text-sm font-black text-neutral-900 tracking-wider select-all">
-                        {selectedTenant.referral_code}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(selectedTenant.referral_code);
-                          setReferralCopied(true);
-                          setTimeout(() => setReferralCopied(false), 2500);
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors flex items-center gap-1 ${
-                          referralCopied
-                            ? 'bg-red-800 text-white'
-                            : 'bg-[#6B0F1A] hover:bg-[#801420] text-white'
-                        }`}
-                      >
-                        {referralCopied ? (
-                          <>
-                            <Check className="w-3 h-3" /> Copied
-                          </>
-                        ) : (
-                          'Copy'
-                        )}
-                      </button>
                     </div>
                   )}
                 </div>
-              </div>
 
-              {/* Actions & Tenant's own Contact (stays inside tenant's page only) */}
-              <div className="flex flex-wrap md:flex-col gap-2.5 justify-end flex-shrink-0">
-                {selectedTenant.contact_info?.whatsapp && (
-                  <a
-                    href={`https://wa.me/${selectedTenant.contact_info.whatsapp.replace(/[^0-9]/g, '')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-bold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    WhatsApp {selectedTenant.tenant_name}
-                  </a>
+                <h2 className="text-2xl sm:text-3xl font-black text-neutral-900 break-words">
+                  {selectedTenant.tenant_name}
+                </h2>
+                {selectedTenant.category && (
+                  <p className="text-xs font-bold text-[#6B0F1A] uppercase tracking-wider mt-0.5">
+                    {selectedTenant.category}
+                  </p>
                 )}
-                {selectedTenant.contact_info?.phone && (
-                  <a
-                    href={`tel:${selectedTenant.contact_info.phone}`}
+                {selectedTenant.description && (
+                  <p className="text-sm text-neutral-700 mt-2 max-w-2xl leading-relaxed">
+                    {selectedTenant.description}
+                  </p>
+                )}
+
+                {/* Affiliate official statement under description */}
+                {isAffiliate && (
+                  <p className="mt-3 text-xs sm:text-sm font-bold text-[#6B0F1A] bg-red-50 border border-red-200 rounded-2xl px-4 py-2.5 max-w-2xl leading-relaxed">
+                    {selectedTenant.tenant_name} is an official affiliate of Jotra Interior. Every product here is sold and delivered by Jotra Interior.
+                  </p>
+                )}
+
+                {/* Referral Code with Copy button */}
+                {cleanReferralCode && (
+                  <div className="mt-4 inline-flex flex-wrap items-center gap-2 bg-neutral-100 border border-neutral-300 rounded-xl px-3 py-1.5">
+                    <span className="text-[11px] font-bold text-neutral-600 uppercase tracking-wider">
+                      Referral Code:
+                    </span>
+                    <span className="font-mono text-xs sm:text-sm font-black text-neutral-900 tracking-wider select-all">
+                      {cleanReferralCode}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(cleanReferralCode);
+                        setReferralCopied(true);
+                        setTimeout(() => setReferralCopied(false), 2500);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors flex items-center gap-1 ${
+                        referralCopied
+                          ? 'bg-red-800 text-white'
+                          : 'bg-[#6B0F1A] hover:bg-[#801420] text-white'
+                      }`}
+                    >
+                      {referralCopied ? (
+                        <>
+                          <Check className="w-3 h-3" /> Copied
+                        </>
+                      ) : (
+                        'Copy'
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {/* Tenant's own WhatsApp button (normal tenants only — affiliates' own WhatsApp stays inside Owner Access) */}
+                <div className="mt-4 flex flex-wrap gap-2.5 w-full sm:w-auto">
+                  {!isAffiliate && selectedTenant.contact_info?.whatsapp && (
+                    <a
+                      href={`https://wa.me/${selectedTenant.contact_info.whatsapp.replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-5 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      WhatsApp {selectedTenant.tenant_name}
+                    </a>
+                  )}
+                  {!isAffiliate && selectedTenant.contact_info?.phone && (
+                    <a
+                      href={`tel:${selectedTenant.contact_info.phone}`}
+                      className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      Call {selectedTenant.tenant_name}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLinkModalTenant(selectedTenant);
+                      setIsLinkCopied(false);
+                    }}
                     className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2"
                   >
-                    <Phone className="w-3.5 h-3.5" />
-                    Call Tenant
-                  </a>
-                )}
-                <button
-                  onClick={() => {
-                    setLinkModalTenant(selectedTenant);
-                    setIsLinkCopied(false);
-                  }}
-                  className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2"
-                >
-                  <Link2 className="w-3.5 h-3.5 text-[#6B0F1A]" />
-                  Get Link
-                </button>
+                    <Link2 className="w-3.5 h-3.5 text-[#6B0F1A]" />
+                    Get Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowOwnerPanel((prev) => !prev)}
+                    className="px-4 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs rounded-xl transition-all border border-neutral-300 flex items-center justify-center gap-2 sm:ml-auto"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-[#6B0F1A]" />
+                    Owner Access
+                  </button>
+                </div>
               </div>
-            </div>
-
-            {/* Navigation Tabs */}
-            <div className="flex flex-wrap items-center gap-2 mt-6 pt-5 border-t border-neutral-200">
-              <button
-                onClick={() => setActiveTab('gallery')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
-                  activeTab === 'gallery'
-                    ? 'bg-[#6B0F1A] text-white shadow-sm'
-                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5" /> Gallery
-              </button>
-              <button
-                onClick={() => setActiveTab('products')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
-                  activeTab === 'products'
-                    ? 'bg-[#6B0F1A] text-white shadow-sm'
-                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
-                }`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5" /> Products ({tenantProducts.length})
-              </button>
-              <button
-                onClick={() => setActiveTab('admin')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ml-auto ${
-                  activeTab === 'admin'
-                    ? 'bg-red-800 text-white shadow-sm'
-                    : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 border border-neutral-200'
-                }`}
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Owner Access
-              </button>
             </div>
           </div>
 
-          {/* TAB 1: REAL TENANT GALLERY ONLY (No stock photos, no empty slots, no slot labels) */}
-          {activeTab === 'gallery' && (() => {
-            const realPhotos = (Array.isArray(selectedTenant.photos) ? selectedTenant.photos : [])
-              .map((url, originalIndex) => ({
-                url: typeof url === 'string' ? url.trim() : '',
-                originalIndex,
-              }))
-              .filter((entry) => entry.url.length > 0);
-            const nextEmptyIndex = (() => {
-              const arr = Array.isArray(selectedTenant.photos) ? selectedTenant.photos : [];
-              const emptyIdx = arr.findIndex((u) => !u || !String(u).trim());
-              return emptyIdx !== -1 ? emptyIdx : arr.length;
-            })();
-
-            return (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 px-5 py-4 rounded-2xl shadow-sm">
-                  <div>
-                    <h3 className="text-base font-black text-neutral-900 flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-[#6B0F1A]" />
-                      Work Gallery
-                    </h3>
-                    <p className="text-xs text-neutral-600 mt-0.5">
-                      {realPhotos.length > 0
-                        ? 'Tap any photo for full-screen view.'
-                        : 'Photos added by this business appear here.'}
-                    </p>
-                  </div>
-                  {(isTenantAuthenticated || isSignedInManager) && (
-                    <label className="cursor-pointer px-3.5 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5">
-                      <Upload className="w-3.5 h-3.5" />
-                      {uploadingSlotIndex === nextEmptyIndex ? 'Uploading...' : 'Add Photo'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingSlotIndex !== null}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleSlotPhotoUpload(nextEmptyIndex, file);
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-                </div>
-
-                {realPhotos.length === 0 ? (
-                  <div className="bg-white border border-neutral-200 rounded-3xl p-12 text-center shadow-sm">
-                    <ImageIcon className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
-                    <p className="text-sm font-bold text-neutral-800">No gallery photos added yet.</p>
-                    <p className="text-xs text-neutral-500 mt-1">
-                      Only real photos uploaded by {selectedTenant.tenant_name} are displayed here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
-                    {realPhotos.map(({ url, originalIndex }) => (
-                      <div
-                        key={`${originalIndex}-${url}`}
-                        className="group relative aspect-square bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-sm hover:border-[#6B0F1A] transition-all"
-                      >
-                        <img
-                          src={url}
-                          alt={`${selectedTenant.tenant_name} work`}
-                          onClick={() => setLightboxImage(url)}
-                          className="w-full h-full object-cover cursor-pointer group-hover:scale-105 transition-transform duration-300"
-                          loading="lazy"
-                        />
-
-                        {(isTenantAuthenticated || isSignedInManager) && (
-                          <div className="absolute inset-x-2 bottom-2">
-                            <label className="cursor-pointer w-full py-1.5 px-2 bg-white/95 hover:bg-[#6B0F1A] text-neutral-900 hover:text-white text-[11px] font-bold rounded-xl transition-all flex items-center justify-center gap-1 shadow border border-neutral-200">
-                              <Upload className="w-3 h-3" />
-                              {uploadingSlotIndex === originalIndex ? 'Uploading...' : 'Replace'}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                disabled={uploadingSlotIndex === originalIndex}
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) handleSlotPhotoUpload(originalIndex, file);
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* TAB 2: PRODUCTS */}
-          {activeTab === 'products' && (
-            <div className="space-y-6">
+          {/* 3. PRODUCTS (normal tenant) OR JOTRA INTERIOR CATALOGUE (affiliate tenant) */}
+          {isAffiliate ? (
+            <AffiliateCatalogue
+              tenantName={selectedTenant.tenant_name}
+              referralCode={cleanReferralCode}
+              jotraWhatsappNumber={jotraWhatsappNumber}
+            />
+          ) : (
+            <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-neutral-200 px-5 py-4 rounded-2xl shadow-sm">
                 <div>
                   <h3 className="text-base font-black text-neutral-900 flex items-center gap-2">
@@ -1514,6 +1644,7 @@ export default function HubTenant({
                 {isTenantAuthenticated && (
                   <button
                     onClick={() => {
+                      setEditProductError('');
                       setEditingProduct({
                         product_name: '',
                         price: null,
@@ -1531,91 +1662,336 @@ export default function HubTenant({
               </div>
 
               {tenantProducts.length === 0 ? (
-                <div className="p-16 text-center bg-white border border-neutral-200 rounded-3xl shadow-sm">
-                  <PackageCheck className="w-12 h-12 text-neutral-300 mx-auto mb-3" />
-                  <p className="text-neutral-800 font-bold">No products currently listed.</p>
-                  <p className="text-neutral-500 text-sm mt-1">
+                <div className="p-12 text-center bg-white border border-neutral-200 rounded-3xl shadow-sm">
+                  <PackageCheck className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
+                  <p className="text-neutral-800 font-bold text-sm">No products currently listed.</p>
+                  <p className="text-neutral-500 text-xs mt-1">
                     {isTenantAuthenticated
-                      ? 'Click "Add Product" above to list your first item.'
+                      ? 'Tap "Add Product" above to list your first item.'
                       : 'Please contact the tenant via WhatsApp or phone for details.'}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-                  {tenantProducts.map(prod => (
-                    <div
-                      key={prod.id}
-                      className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col justify-between"
-                    >
-                      <div>
-                        {/* Product Image */}
-                        <div className="aspect-square bg-neutral-100 rounded-2xl overflow-hidden mb-4 relative border border-neutral-200">
-                          {prod.photo_url ? (
-                            <img src={prod.photo_url} alt={prod.product_name} className="w-full h-full object-cover" />
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                  {tenantProducts.map(prod => {
+                    const hasRealPhoto = Boolean(prod.photo_url && prod.photo_url.trim());
+                    const sampleSrc = hasRealPhoto ? null : getTenantProductSampleImage(prod);
+                    const displaySrc = hasRealPhoto ? prod.photo_url!.trim() : sampleSrc;
+                    const showPrice = hasEnteredProductPrice(prod.price);
+
+                    return (
+                      <div
+                        key={prod.id}
+                        className="bg-white border border-neutral-200 rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 shadow-sm flex flex-col justify-between"
+                      >
+                        <div>
+                          {isTenantAuthenticated ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPhotoPickerError('');
+                                setPhotoPickerProduct(prod);
+                              }}
+                              className="w-full text-left aspect-square bg-neutral-100 rounded-xl sm:rounded-2xl overflow-hidden mb-2.5 sm:mb-3 relative border border-neutral-200 group cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#6B0F1A]"
+                              aria-label={`Change picture for ${prod.product_name}`}
+                            >
+                              {displaySrc ? (
+                                <img
+                                  src={displaySrc}
+                                  alt={prod.product_name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 text-[11px] gap-1.5 px-2 text-center">
+                                  <ShoppingBag className="w-7 h-7 opacity-40" />
+                                  No product photo
+                                </div>
+                              )}
+                              {sampleSrc && (
+                                <span className="absolute top-1.5 left-1.5 bg-[#6B0F1A]/90 text-white text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md shadow-sm">
+                                  Sample picture
+                                </span>
+                              )}
+                              <span
+                                className={`absolute top-1.5 right-1.5 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md border ${
+                                  prod.in_stock
+                                    ? 'bg-white/95 text-[#6B0F1A] border-red-200'
+                                    : 'bg-neutral-200 text-neutral-700 border-neutral-300'
+                                }`}
+                              >
+                                {prod.in_stock ? 'In stock' : 'Out of stock'}
+                              </span>
+                              <span className="absolute inset-x-0 bottom-0 bg-neutral-900/75 text-white text-[10px] font-bold py-1.5 px-2 flex items-center justify-center gap-1 group-hover:bg-[#6B0F1A]/90 transition-colors">
+                                <Camera className="w-3 h-3" />
+                                Tap to change
+                              </span>
+                            </button>
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 text-xs gap-2">
-                              <ShoppingBag className="w-8 h-8 opacity-40" />
-                              No product photo
+                            <div className="aspect-square bg-neutral-100 rounded-xl sm:rounded-2xl overflow-hidden mb-2.5 sm:mb-3 relative border border-neutral-200">
+                              {displaySrc ? (
+                                <img
+                                  src={displaySrc}
+                                  alt={prod.product_name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-neutral-400 text-[11px] gap-1.5 px-2 text-center">
+                                  <ShoppingBag className="w-7 h-7 opacity-40" />
+                                  No product photo
+                                </div>
+                              )}
+                              {sampleSrc && (
+                                <span className="absolute top-1.5 left-1.5 bg-[#6B0F1A]/90 text-white text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md shadow-sm">
+                                  Sample picture
+                                </span>
+                              )}
+                              {!prod.in_stock && (
+                                <span className="absolute top-1.5 right-1.5 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-md bg-neutral-200 text-neutral-700 border border-neutral-300">
+                                  Out of stock
+                                </span>
+                              )}
                             </div>
                           )}
-                          <span className={`absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                            prod.in_stock
-                              ? 'bg-white/95 text-[#6B0F1A] border-red-200'
-                              : 'bg-neutral-200 text-neutral-700 border-neutral-300'
-                          }`}>
-                            {prod.in_stock ? 'Available' : 'Unavailable'}
-                          </span>
+
+                          <h4 className="text-xs sm:text-sm font-black text-neutral-900 leading-snug line-clamp-2">
+                            {prod.product_name}
+                          </h4>
+                          {prod.category && (
+                            <p className="text-[10px] sm:text-[11px] font-bold text-[#6B0F1A] mt-0.5 uppercase tracking-wide truncate">
+                              {prod.category}
+                            </p>
+                          )}
+                          {prod.description && (
+                            <p className="text-[11px] text-neutral-600 mt-1.5 line-clamp-2 leading-snug">
+                              {prod.description}
+                            </p>
+                          )}
                         </div>
 
-                        <h4 className="text-base font-black text-neutral-900 leading-snug">{prod.product_name}</h4>
-                        {prod.description && (
-                          <p className="text-xs text-neutral-600 mt-2 line-clamp-3 leading-relaxed">{prod.description}</p>
-                        )}
-                      </div>
+                        <div className="pt-2.5 mt-2.5 border-t border-neutral-200 space-y-2">
+                          {showPrice ? (
+                            <div className="text-xs sm:text-sm font-black text-neutral-900">
+                              ₦{Number(prod.price).toLocaleString()}
+                              {prod.unit && (
+                                <span className="text-[10px] font-semibold text-neutral-500 ml-1">
+                                  / {prod.unit}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] sm:text-[11px] font-semibold text-neutral-600 leading-snug">
+                              Ask for the price on WhatsApp
+                            </p>
+                          )}
 
-                      <div className="pt-4 mt-4 border-t border-neutral-200 flex items-center justify-between gap-2">
-                        {isTenantAuthenticated ? (
-                          <div className="flex items-center gap-2 w-full justify-end">
+                          {isTenantAuthenticated ? (
+                            <div className="flex items-center gap-1.5 w-full">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditProductError('');
+                                  setEditingProduct(prod);
+                                }}
+                                className="flex-1 py-2 px-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 rounded-xl text-[11px] font-bold border border-neutral-300 flex items-center justify-center gap-1"
+                              >
+                                <Edit2 className="w-3 h-3 text-[#6B0F1A]" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProduct(prod.id!, prod.product_name)}
+                                className="p-2 bg-red-50 hover:bg-red-100 text-red-800 rounded-xl text-xs font-bold border border-red-200"
+                                title="Delete"
+                                aria-label={`Delete ${prod.product_name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
                             <button
-                              onClick={() => setEditingProduct(prod)}
-                              className="p-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-xl text-xs font-bold border border-neutral-200"
-                              title="Edit"
+                              type="button"
+                              onClick={() => {
+                                setOrderingProduct(prod);
+                                setOrderQuantity('1');
+                                setLastOrderWhatsAppUrl('');
+                                setOrderSuccess(false);
+                              }}
+                              disabled={!prod.in_stock}
+                              className="w-full py-2 sm:py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-40 text-white font-black text-[11px] sm:text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              {prod.in_stock ? 'Order' : 'Out of Stock'}
                             </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 4. SHOP PHOTOS: TENANT-ONLY "My Shop Photos" CARD OR CUSTOMER FINISHED GRID */}
+          {isTenantAuthenticated ? (
+            <section className="bg-white border border-neutral-200 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-black text-neutral-900 flex items-center gap-2">
+                    <ImageIcon className="w-5 h-5 text-[#6B0F1A]" />
+                    My Shop Photos
+                  </h3>
+                  <p className="text-xs text-neutral-600 mt-0.5">
+                    {realPhotos.length} of {MAX_TENANT_PHOTOS} photos uploaded. Your first photo is used as your storefront cover.
+                  </p>
+                </div>
+
+                <label
+                  className={`inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-black shadow-md transition-colors cursor-pointer whitespace-nowrap ${
+                    realPhotos.length >= MAX_TENANT_PHOTOS || shopPhotoBusyKey !== null
+                      ? 'bg-neutral-300 text-neutral-600 cursor-not-allowed'
+                      : 'bg-[#6B0F1A] hover:bg-[#801420] text-white'
+                  }`}
+                >
+                  <Upload className="w-4 h-4" />
+                  {shopPhotoBusyKey === 'add' ? 'Uploading…' : 'Add photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={realPhotos.length >= MAX_TENANT_PHOTOS || shopPhotoBusyKey !== null}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) handleAddShopPhoto(file);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {shopPhotoError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{shopPhotoError}</span>
+                </div>
+              )}
+
+              {shopPhotoNotice && !shopPhotoError && (
+                <div className="p-3 rounded-xl bg-neutral-100 border border-neutral-300 text-neutral-800 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-[#6B0F1A] flex-shrink-0" />
+                  <span>{shopPhotoNotice}</span>
+                </div>
+              )}
+
+              {realPhotos.length === 0 ? (
+                <p className="text-xs text-neutral-600 py-4 text-center">
+                  Tap &ldquo;Add photo&rdquo; above to upload your first shop picture.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {realPhotos.map((url, idx) => {
+                    const isCover = idx === 0;
+                    const busy = shopPhotoBusyKey !== null;
+                    return (
+                      <div
+                        key={`${idx}-${url}`}
+                        className="bg-neutral-50 border border-neutral-200 rounded-2xl overflow-hidden flex flex-col"
+                      >
+                        <div className="relative aspect-square bg-neutral-100 overflow-hidden">
+                          <img
+                            src={url}
+                            alt={`${selectedTenant.tenant_name} shop photo`}
+                            onClick={() => setLightboxImage(url)}
+                            className="w-full h-full object-cover cursor-pointer"
+                            loading="lazy"
+                          />
+                          {isCover && (
+                            <span className="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-[#6B0F1A] text-white text-[10px] font-black uppercase tracking-wider shadow">
+                              Cover
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-2.5 flex flex-col gap-2">
+                          {!isCover && (
                             <button
-                              onClick={() => handleDeleteProduct(prod.id!, prod.product_name)}
-                              className="p-2 bg-red-50 hover:bg-red-100 text-red-800 rounded-xl text-xs font-bold border border-red-200"
-                              title="Delete"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleMakeCoverPhoto(idx)}
+                              className="w-full py-2 px-2.5 rounded-xl bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white text-[11px] font-bold transition-colors"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {shopPhotoBusyKey === `cover-${idx}` ? 'Updating…' : 'Make this the cover'}
+                            </button>
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            <label
+                              className={`py-2 px-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                                busy ? 'opacity-50 pointer-events-none' : ''
+                              }`}
+                            >
+                              <Upload className="w-3 h-3" />
+                              {shopPhotoBusyKey === `replace-${idx}` ? 'Saving…' : 'Replace'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={busy}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (file) handleReplaceShopPhoto(idx, file);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRemoveShopPhoto(idx)}
+                              className="py-2 px-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-800 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              {shopPhotoBusyKey === `remove-${idx}` ? 'Removing…' : 'Remove'}
                             </button>
                           </div>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setOrderingProduct(prod);
-                              setOrderQuantity('1');
-                              setOrderSuccess(false);
-                            }}
-                            disabled={!prod.in_stock}
-                            className="w-full py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            {prod.in_stock ? 'Request Order' : 'Currently Unavailable'}
-                          </button>
-                        )}
+                        </div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ) : (
+            realPhotos.length > 0 && (
+              <section className="space-y-3">
+                <div className="bg-white border border-neutral-200 px-5 py-3.5 rounded-2xl shadow-sm">
+                  <h3 className="text-base font-black text-neutral-900 flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-[#6B0F1A]" />
+                    Shop Photos
+                  </h3>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+                  {realPhotos.map((url, idx) => (
+                    <div
+                      key={`${idx}-${url}`}
+                      className="aspect-square bg-white border border-neutral-200 rounded-2xl overflow-hidden shadow-sm hover:border-[#6B0F1A] transition-all"
+                    >
+                      <img
+                        src={url}
+                        alt={`${selectedTenant.tenant_name} shop photo`}
+                        onClick={() => setLightboxImage(url)}
+                        className="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform duration-300"
+                        loading="lazy"
+                      />
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
+              </section>
+            )
           )}
 
-          {/* TAB 3: TENANT PRIVATE ACCESS & DASHBOARD */}
-          {activeTab === 'admin' && (
-            <div className="space-y-6">
+          {/* 5. OWNER ACCESS PANEL (PIN login & private tenant dashboard) */}
+          {(showOwnerPanel || isTenantAuthenticated) && (
+            <div className="space-y-6 pt-2">
               {!isTenantAuthenticated ? (
                 /* Tenant PIN Authentication Form (server-side jotra_tenant_login) */
                 <div className="max-w-md mx-auto bg-neutral-900 border border-neutral-800 rounded-3xl p-8 shadow-2xl text-center">
@@ -1697,6 +2073,29 @@ export default function HubTenant({
                       </button>
                     </div>
                   </div>
+
+                  {/* Affiliate's own WhatsApp number stays strictly inside her signed-in private space */}
+                  {isAffiliate && selectedTenant.contact_info?.whatsapp && (
+                    <div className="bg-neutral-900 border border-neutral-800 px-6 py-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-black uppercase tracking-wider text-red-300">
+                          Your Saved WhatsApp (Private)
+                        </div>
+                        <p className="text-xs text-neutral-400 mt-0.5">
+                          This number stays inside your private space and is never used for Jotra Interior affiliate orders.
+                        </p>
+                      </div>
+                      <a
+                        href={`https://wa.me/${selectedTenant.contact_info.whatsapp.replace(/[^0-9]/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2 bg-[#6B0F1A] hover:bg-[#801420] text-white font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {selectedTenant.contact_info.whatsapp}
+                      </a>
+                    </div>
+                  )}
 
                   {/* Owner Access Tabs: Orders & Earnings vs My Proof Page */}
                   <div className="flex flex-wrap gap-2">
@@ -1958,7 +2357,8 @@ export default function HubTenant({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* CUSTOMER ORDERING MODAL */}
@@ -1967,21 +2367,47 @@ export default function HubTenant({
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-md w-full p-6 md:p-8 shadow-2xl relative text-left">
             <button 
-              onClick={() => setOrderingProduct(null)}
+              type="button"
+              onClick={resetOrderModal}
               className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold"
             >
               ✕
             </button>
 
             {orderSuccess ? (
-              <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-2xl bg-red-900/30 text-red-300 flex items-center justify-center mx-auto mb-4 border border-red-500/30">
+              <div className="text-center py-6 space-y-4">
+                <div className="w-16 h-16 rounded-2xl bg-red-900/30 text-red-300 flex items-center justify-center mx-auto border border-red-500/30">
                   <Check className="w-8 h-8" />
                 </div>
-                <h3 className="text-xl font-black text-white">Order Placed Successfully!</h3>
-                <p className="text-xs text-neutral-400 mt-2">
-                  Your order snapshot has been sent to {selectedTenant?.tenant_name}. They will contact you shortly to confirm fulfillment.
-                </p>
+                <div>
+                  <h3 className="text-xl font-black text-white">Order Placed Successfully!</h3>
+                  <p className="text-xs text-neutral-400 mt-2">
+                    Your order has been sent to {selectedTenant?.tenant_name}. They will contact you shortly to confirm.
+                  </p>
+                </div>
+                {lastOrderWhatsAppUrl && (
+                  <a
+                    href={lastOrderWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    Send Order on WhatsApp
+                  </a>
+                )}
+                {selectedTenant?.referral_code && (
+                  <p className="text-[11px] font-mono text-neutral-400">
+                    Referral code: {selectedTenant.referral_code.trim().toUpperCase()}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={resetOrderModal}
+                  className="px-5 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-xs rounded-xl"
+                >
+                  Close
+                </button>
               </div>
             ) : (
               <div>
@@ -1995,10 +2421,15 @@ export default function HubTenant({
 
                 <div className="bg-neutral-800/80 rounded-2xl p-4 mb-5 border border-neutral-700">
                   <div className="text-sm font-black text-white">{orderingProduct.product_name}</div>
-                  <div className="text-xs font-bold text-red-300 mt-0.5">
-                    {orderingProduct.price 
+                  {orderingProduct.category && (
+                    <div className="text-[11px] font-bold text-neutral-400 mt-0.5 uppercase tracking-wide">
+                      {orderingProduct.category}
+                    </div>
+                  )}
+                  <div className="text-xs font-bold text-red-300 mt-1">
+                    {hasEnteredProductPrice(orderingProduct.price)
                       ? `₦ ${Number(orderingProduct.price).toLocaleString()} per ${orderingProduct.unit}` 
-                      : 'Price on request'}
+                      : 'Ask for the price on WhatsApp'}
                   </div>
                 </div>
 
@@ -2020,7 +2451,7 @@ export default function HubTenant({
                   </div>
 
                   {/* Live Total Display */}
-                  {orderingProduct.price && (
+                  {hasEnteredProductPrice(orderingProduct.price) && (
                     <div className="p-3 bg-red-950/40 border border-red-800/60 rounded-xl flex items-center justify-between">
                       <span className="text-xs text-neutral-400 font-bold uppercase">Estimated Total:</span>
                       <span className="text-base font-black text-red-300 font-mono">
@@ -2076,10 +2507,16 @@ export default function HubTenant({
                     )}
                   </div>
 
+                  {selectedTenant?.referral_code && (
+                    <p className="text-[11px] text-neutral-400 font-mono">
+                      Referral code: {selectedTenant.referral_code.trim().toUpperCase()}
+                    </p>
+                  )}
+
                   <div className="pt-4 flex items-center justify-end gap-3 border-t border-neutral-800">
                     <button
                       type="button"
-                      onClick={() => setOrderingProduct(null)}
+                      onClick={resetOrderModal}
                       className="px-4 py-2.5 text-neutral-400 hover:text-white text-xs font-bold"
                     >
                       Cancel
@@ -2100,13 +2537,134 @@ export default function HubTenant({
       )}
 
       {/* ========================================================================= */}
+      {/* TENANT-ONLY TAP-TO-CHANGE PRODUCT PICTURE MODAL */}
+      {/* ========================================================================= */}
+      {isTenantAuthenticated && photoPickerProduct && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl relative text-left space-y-4 max-h-[90vh] overflow-y-auto">
+            <button
+              type="button"
+              disabled={photoPickerBusy}
+              onClick={() => {
+                setPhotoPickerProduct(null);
+                setPhotoPickerError('');
+              }}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center text-sm font-bold disabled:opacity-50"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+
+            <div className="pr-8">
+              <h3 className="text-lg font-black text-neutral-900 flex items-center gap-2">
+                <Camera className="w-5 h-5 text-[#6B0F1A]" />
+                Change product picture
+              </h3>
+              <p className="text-xs text-neutral-600 mt-0.5 line-clamp-2">
+                {photoPickerProduct.product_name}
+              </p>
+            </div>
+
+            {photoPickerError && (
+              <div className="bg-red-50 border border-red-200 text-red-900 text-xs font-semibold rounded-xl px-3 py-2.5 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-[#6B0F1A] shrink-0 mt-0.5" />
+                <span>{photoPickerError}</span>
+              </div>
+            )}
+
+            {/* Choice 1: Upload a new picture */}
+            <label
+              className={`w-full py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm ${
+                photoPickerBusy ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+              {photoPickerBusy ? 'Saving picture...' : 'Upload a new picture'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={photoPickerBusy}
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  await handleUploadNewPhotoForProduct(file);
+                }}
+              />
+            </label>
+            <p className="text-[11px] text-neutral-500 -mt-2 text-center">
+              Take a photo or pick from your gallery. It is resized automatically for fast loading.
+            </p>
+
+            {/* Choice 2: Choose from My Shop Photos */}
+            <div className="pt-3 border-t border-neutral-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-neutral-900 flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#6B0F1A]" />
+                  Choose from My Shop Photos
+                </h4>
+              </div>
+
+              {(() => {
+                const shopPhotos = getCleanTenantPhotos(selectedTenant);
+                if (shopPhotos.length === 0) {
+                  return (
+                    <p className="text-xs text-neutral-500 bg-neutral-100 border border-neutral-200 rounded-xl p-3">
+                      You have not uploaded any shop photos yet. Add photos under &ldquo;My Shop Photos&rdquo; below, or tap &ldquo;Upload a new picture&rdquo; above.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-3 gap-2">
+                    {shopPhotos.map((url, idx) => {
+                      const isCurrent = photoPickerProduct.photo_url === url;
+                      return (
+                        <button
+                          key={`${url}-${idx}`}
+                          type="button"
+                          disabled={photoPickerBusy}
+                          onClick={() => handleSelectShopPhotoForProduct(url)}
+                          className={`aspect-square rounded-xl overflow-hidden border-2 relative transition-all disabled:opacity-50 ${
+                            isCurrent
+                              ? 'border-[#6B0F1A] ring-2 ring-[#6B0F1A]/30'
+                              : 'border-neutral-200 hover:border-[#6B0F1A]'
+                          }`}
+                          title="Use this photo"
+                        >
+                          <img
+                            src={url}
+                            alt={`Shop photo ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          {isCurrent && (
+                            <span className="absolute bottom-1 right-1 bg-[#6B0F1A] text-white rounded-full p-0.5">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* TENANT ADD/EDIT PRODUCT MODAL */}
       {/* ========================================================================= */}
       {editingProduct && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-md w-full p-6 md:p-8 shadow-2xl relative text-left">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-md w-full p-6 md:p-8 shadow-2xl relative text-left max-h-[90vh] overflow-y-auto">
             <button 
-              onClick={() => setEditingProduct(null)}
+              type="button"
+              onClick={() => {
+                setEditingProduct(null);
+                setEditProductError('');
+              }}
               className="absolute top-5 right-5 w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-sm font-bold"
             >
               ✕
@@ -2117,15 +2675,22 @@ export default function HubTenant({
               {editingProduct.id ? 'Edit Product' : 'Add New Product'}
             </h3>
 
+            {editProductError && (
+              <div className="mb-4 bg-red-950/70 border border-red-700/60 text-red-200 text-xs font-semibold rounded-xl px-3 py-2.5 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
+                <span>{editProductError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveProduct} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-neutral-400 uppercase mb-1">Product / Item Name *</label>
+                <label className="block text-xs font-bold text-neutral-400 uppercase mb-1">Product Name *</label>
                 <input 
                   type="text"
                   required
                   value={editingProduct.product_name || ''}
                   onChange={e => setEditingProduct({ ...editingProduct, product_name: e.target.value })}
-                  placeholder="e.g. 100A Electrical Distribution Box"
+                  placeholder="e.g. Classic Cotton Boxers"
                   className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
                 />
               </div>
@@ -2135,12 +2700,14 @@ export default function HubTenant({
                   <label className="block text-xs font-bold text-neutral-400 uppercase mb-1">Price (₦) [Optional]</label>
                   <input 
                     type="number"
+                    min="0"
+                    step="any"
                     value={editingProduct.price ?? ''}
                     onChange={e => setEditingProduct({ 
                       ...editingProduct, 
-                      price: e.target.value ? parseFloat(e.target.value) : null 
+                      price: e.target.value === '' ? null : parseFloat(e.target.value)
                     })}
-                    placeholder="Leave blank for request"
+                    placeholder="Ask on WhatsApp"
                     className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500 font-mono"
                   />
                 </div>
@@ -2168,7 +2735,7 @@ export default function HubTenant({
                   rows={2}
                   value={editingProduct.description || ''}
                   onChange={e => setEditingProduct({ ...editingProduct, description: e.target.value })}
-                  placeholder="Specs, thickness, material or ratings..."
+                  placeholder="Sizes, fabric, colours or details..."
                   className="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-red-500"
                 />
               </div>
@@ -2193,13 +2760,20 @@ export default function HubTenant({
                       disabled={isUploadingPhoto}
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (!file) return;
                         setIsUploadingPhoto(true);
+                        setEditProductError('');
                         try {
-                          const url = await uploadTenantPhoto(file);
+                          const compressed = await compressTenantPhoto(file);
+                          const url = await uploadTenantPhoto(compressed);
                           setEditingProduct({ ...editingProduct, photo_url: url });
                         } catch (err: any) {
-                          alert('Photo upload failed: ' + err.message);
+                          setEditProductError(
+                            err?.message
+                              ? `Photo upload failed. ${err.message}`
+                              : 'Photo upload failed. Please try again.'
+                          );
                         } finally {
                           setIsUploadingPhoto(false);
                         }
@@ -2210,29 +2784,39 @@ export default function HubTenant({
                 </div>
               </div>
 
-              <div>
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-neutral-300">
-                  <input 
-                    type="checkbox"
-                    checked={editingProduct.in_stock ?? true}
-                    onChange={e => setEditingProduct({ ...editingProduct, in_stock: e.target.checked })}
-                    className="w-4 h-4 rounded text-red-700 focus:ring-0"
-                  />
-                  Item in stock
+              {/* In-stock switch */}
+              <div className="pt-1">
+                <label className="flex items-center justify-between cursor-pointer bg-neutral-800/70 border border-neutral-700 rounded-xl px-4 py-3">
+                  <span className="text-xs font-bold text-neutral-200">
+                    {editingProduct.in_stock ?? true ? 'In stock' : 'Out of stock'}
+                  </span>
+                  <span className="relative inline-flex items-center">
+                    <input
+                      type="checkbox"
+                      checked={editingProduct.in_stock ?? true}
+                      onChange={e => setEditingProduct({ ...editingProduct, in_stock: e.target.checked })}
+                      className="sr-only peer"
+                    />
+                    <span className="w-11 h-6 bg-neutral-600 rounded-full peer peer-checked:bg-[#6B0F1A] transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+                  </span>
                 </label>
               </div>
 
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-neutral-800">
                 <button
                   type="button"
-                  onClick={() => setEditingProduct(null)}
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setEditProductError('');
+                  }}
                   className="px-4 py-2 text-neutral-400 hover:text-white text-xs font-bold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25"
+                  disabled={isUploadingPhoto}
+                  className="px-5 py-2.5 bg-[#6B0F1A] hover:bg-[#801420] disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-lg shadow-red-900/25"
                 >
                   Save Product
                 </button>

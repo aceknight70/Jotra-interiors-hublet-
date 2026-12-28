@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://jotra-interiors.hublet.cc/sitemap.xml
+Sitemap: https://jotra-interior.hublet.cc/sitemap.xml
