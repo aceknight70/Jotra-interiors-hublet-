@@ -12,7 +12,8 @@ import {
   fetchTenantProducts, saveTenantProduct, deleteTenantProduct, createTenantOrder,
   fetchTenantOrders, updateTenantOrderStatus, fetchTenantCommissions, fetchAllCommissions,
   recordCommission, updateCommissionStatus, fetchMasterNotifications, markNotificationSeen,
-  uploadTenantPhoto, getTenantLogo, isAffiliateTenant, getTenantProductSampleImage
+  uploadTenantPhoto, getTenantLogo, isAffiliateTenant, getTenantProductSampleImage,
+  lookupTenantByCode, TenantLookupResult
 } from '../hubServices';
 import {
   AdminSession,
@@ -47,6 +48,7 @@ interface HubTenantProps {
   adminSession?: AdminSession | null;
   onRequestLogin?: () => void;
   initialCode?: string | null;
+  onTenantLookupResolved?: (code: string, result: TenantLookupResult) => void;
   onSetReferralBanner?: (tenant: JotraTenant | null) => void;
   onGoToShowroom?: () => void;
   isManagerAuthenticated?: boolean;
@@ -67,12 +69,20 @@ export const getTenantShareableLink = (code: string) => {
 
 const JOTRA_LOGO_SRC = '/jotra-logo.jpg';
 
+const readTenantCodeFromUrl = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('tenant');
+  const clean = (raw || '').trim().toUpperCase();
+  return clean || null;
+};
+
 export default function HubTenant({ 
   onBack, 
   isStaffLoggedIn,
   adminSession,
   onRequestLogin,
   initialCode, 
+  onTenantLookupResolved,
   onSetReferralBanner,
   onGoToShowroom,
   isManagerAuthenticated,
@@ -81,13 +91,18 @@ export default function HubTenant({
   jotraWhatsappNumber = BUSINESS_PHONE,
   onWhatsappNumberChanged
 }: HubTenantProps) {
+  const effectiveInitialCode = (initialCode || '').trim().toUpperCase() || readTenantCodeFromUrl();
+
   // Navigation & Tenant state
   const [tenants, setTenants] = useState<JotraTenant[]>([]);
   const [selectedTenant, setSelectedTenant] = useState<JotraTenant | null>(null);
   const [pendingConfirmationTenant, setPendingConfirmationTenant] = useState<{ tenant: JotraTenant; source: 'referral' | 'discovery' } | null>(null);
   const [tenantNotFound, setTenantNotFound] = useState<string | null>(null);
-  const [loading, setLoading] = useState(!initialCode);
-  const [resolvingInitialTenant, setResolvingInitialTenant] = useState(Boolean(initialCode));
+  const [tenantLoadError, setTenantLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!effectiveInitialCode);
+  const [resolvingInitialTenant, setResolvingInitialTenant] = useState(Boolean(effectiveInitialCode));
+  const lookupSeqRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
   const [bannerProducts, setBannerProducts] = useState<Array<{ id: string; name: string; imageUrl: string }>>([]);
   const [referralCopied, setReferralCopied] = useState(false);
   const [search, setSearch] = useState('');
@@ -201,24 +216,74 @@ export default function HubTenant({
   const [isHtmlCodeCopied, setIsHtmlCodeCopied] = useState(false);
   const [isHtmlTicked, setIsHtmlTicked] = useState(false);
 
-  // Load tenant list fast: when ?tenant=CODE is present, load that tenant FIRST before the full list
-  const loadTenants = async (skipInitialLookup = false) => {
-    try {
-      if (!skipInitialLookup && initialCode) {
-        setResolvingInitialTenant(true);
-        const found = await getTenantByCode(initialCode);
-        if (found) {
-          setPendingConfirmationTenant({ tenant: found, source: 'referral' });
-          setTenantNotFound(null);
-        } else {
-          setTenantNotFound(initialCode);
-        }
-        setResolvingInitialTenant(false);
+  const clearRetryTimer = () => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
 
-        // Fill in the rest of the storefronts quietly in the background
+  // Direct lookup by ?tenant=CODE: never show "not found" while loading or when a network/DB error happens
+  const runTenantCodeLookup = async (rawCode: string, retryOnceAfterDelay = false) => {
+    const cleanCode = (rawCode || '').trim().toUpperCase();
+    if (!cleanCode) return;
+
+    clearRetryTimer();
+    const seq = ++lookupSeqRef.current;
+
+    setResolvingInitialTenant(true);
+    setTenantNotFound(null);
+    setTenantLoadError(null);
+
+    const finish = (result: TenantLookupResult) => {
+      if (seq !== lookupSeqRef.current) return;
+      onTenantLookupResolved?.(cleanCode, result);
+      if (result.status === 'found') {
+        setPendingConfirmationTenant({ tenant: result.tenant, source: 'referral' });
+        setTenantNotFound(null);
+        setTenantLoadError(null);
+      } else if (result.status === 'not_found') {
+        setTenantNotFound(cleanCode);
+        setTenantLoadError(null);
+      } else {
+        setTenantNotFound(null);
+        setTenantLoadError(cleanCode);
+      }
+      setResolvingInitialTenant(false);
+    };
+
+    const firstAttempt = await lookupTenantByCode(cleanCode);
+    if (seq !== lookupSeqRef.current) return;
+
+    if (firstAttempt.status === 'error' && retryOnceAfterDelay) {
+      // Wait 2 seconds, then try once more automatically
+      await new Promise<void>((resolve) => {
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          resolve();
+        }, 2000);
+      });
+      if (seq !== lookupSeqRef.current) return;
+      const secondAttempt = await lookupTenantByCode(cleanCode);
+      finish(secondAttempt);
+      return;
+    }
+
+    finish(firstAttempt);
+  };
+
+  // Load tenant list fast: when ?tenant=CODE is present, look up that tenant directly FIRST, then load the list quietly
+  const loadTenants = async (skipInitialLookup = false) => {
+    const codeToResolve = (initialCode || '').trim().toUpperCase() || readTenantCodeFromUrl();
+    try {
+      if (!skipInitialLookup && codeToResolve) {
+        // Kick off direct lookup immediately (quick-open logo & name first)
+        const lookupPromise = runTenantCodeLookup(codeToResolve, false);
+        // Load remaining storefronts quietly in the background
         fetchActiveTenants()
           .then(setTenants)
           .catch(err => console.error('Error loading storefronts in background:', err));
+        await lookupPromise;
       } else {
         setLoading(true);
         const active = await fetchActiveTenants();
@@ -232,14 +297,33 @@ export default function HubTenant({
       }
     } catch (err) {
       console.error('Error loading tenants:', err);
-    } finally {
-      setResolvingInitialTenant(false);
       setLoading(false);
     }
   };
 
+  // Re-run direct lookup whenever initialCode changes (e.g. entering from entrance page or tapping Back)
   useEffect(() => {
-    loadTenants(false);
+    if (isManagerMode) return;
+    const codeToResolve = (initialCode || '').trim().toUpperCase() || readTenantCodeFromUrl();
+    if (codeToResolve) {
+      runTenantCodeLookup(codeToResolve, false);
+      fetchActiveTenants()
+        .then(setTenants)
+        .catch(err => console.error('Error loading storefronts in background:', err));
+    } else {
+      loadTenants(true);
+    }
+    return () => {
+      clearRetryTimer();
+    };
+  }, [initialCode]);
+
+  // Load full tenant list when Manager Mode opens
+  useEffect(() => {
+    if (!isManagerMode) return;
+    fetchAllTenants()
+      .then(setManagerTenants)
+      .catch(err => console.error('Error loading all tenants:', err));
   }, [isManagerMode]);
 
   // Fetch up to 3 real Jotra Interior product pictures for the top white banner (no prices, no stock photos)
@@ -396,18 +480,17 @@ export default function HubTenant({
   // Enter by code / ID
   const handleEnterByCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!enterCode.trim()) return;
+    const clean = enterCode.trim().toUpperCase();
+    if (!clean) return;
     setEnterCodeError('');
-    try {
-      const found = await getTenantByCode(enterCode);
-      if (found) {
-        setEnterCode('');
-        setPendingConfirmationTenant({ tenant: found, source: 'referral' });
-      } else {
-        setEnterCodeError(`No tenant found with code "${enterCode.toUpperCase()}".`);
-      }
-    } catch (err) {
-      setEnterCodeError('Error looking up tenant code.');
+    const result = await lookupTenantByCode(clean);
+    if (result.status === 'found') {
+      setEnterCode('');
+      setPendingConfirmationTenant({ tenant: result.tenant, source: 'referral' });
+    } else if (result.status === 'not_found') {
+      setEnterCodeError(`No tenant found with code "${clean}".`);
+    } else {
+      setEnterCodeError('We could not load this space. Please try again.');
     }
   };
 
@@ -1249,8 +1332,65 @@ export default function HubTenant({
         </div>
       </div>
 
-      {/* "This space was not found" message when opened with invalid ?tenant=CODE */}
-      {tenantNotFound && !selectedTenant && !isManagerMode && (
+      {/* Short loading screen with the Jotra logo while looking up ?tenant=CODE */}
+      {resolvingInitialTenant && !selectedTenant && !pendingConfirmationTenant && !isManagerMode && (
+        <div className="bg-white border border-neutral-200 rounded-3xl p-10 max-w-md mx-auto text-center space-y-4 my-8 shadow-sm">
+          <div className="w-20 h-20 rounded-2xl overflow-hidden bg-white border border-neutral-200 shadow-sm flex items-center justify-center mx-auto">
+            <img
+              src={JOTRA_LOGO_SRC}
+              alt={`${BUSINESS_NAME} logo`}
+              className="w-full h-full object-contain p-1"
+            />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-base font-black text-neutral-900">Opening space…</h3>
+            <p className="text-xs text-neutral-500">Checking this link with {BUSINESS_NAME}.</p>
+          </div>
+          <div className="w-6 h-6 border-2 border-neutral-200 border-t-[#6B0F1A] rounded-full animate-spin mx-auto" />
+        </div>
+      )}
+
+      {/* Network or database error screen (never falsely claims "not found") */}
+      {!resolvingInitialTenant && tenantLoadError && !selectedTenant && !pendingConfirmationTenant && !isManagerMode && (
+        <div className="bg-white border border-neutral-200 rounded-3xl p-8 max-w-md mx-auto text-center space-y-4 my-8 shadow-lg animate-in fade-in duration-200">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden bg-white border border-neutral-200 flex items-center justify-center mx-auto mb-1">
+            <img
+              src={JOTRA_LOGO_SRC}
+              alt={`${BUSINESS_NAME} logo`}
+              className="w-full h-full object-contain p-1"
+            />
+          </div>
+          <h3 className="text-lg font-black text-neutral-900">
+            We could not load this space. Tap to try again
+          </h3>
+          <p className="text-xs text-neutral-600 leading-relaxed">
+            Code: <span className="text-[#6B0F1A] font-mono font-bold">{tenantLoadError}</span>
+          </p>
+          <div className="pt-2 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => runTenantCodeLookup(tenantLoadError, true)}
+              className="w-full py-3 px-4 bg-[#6B0F1A] hover:bg-[#801420] text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Try Again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (onGoToShowroom) onGoToShowroom();
+                else if (onBack) onBack();
+              }}
+              className="w-full py-2.5 px-4 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 text-neutral-800 font-bold text-xs rounded-xl transition-colors"
+            >
+              ENTER JOTRA INTERIOR SHOWROOM
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* "This space was not found" message ONLY after lookup finished with NO error AND NO row */}
+      {!resolvingInitialTenant && !tenantLoadError && tenantNotFound && !selectedTenant && !pendingConfirmationTenant && !isManagerMode && (
         <div className="bg-white border border-neutral-200 rounded-3xl p-8 max-w-md mx-auto text-center space-y-4 my-8 shadow-lg animate-in fade-in duration-200">
           <div className="w-16 h-16 rounded-2xl bg-red-50 text-[#6B0F1A] border border-red-200 flex items-center justify-center mx-auto mb-2">
             <AlertCircle className="w-8 h-8" />
@@ -1285,15 +1425,9 @@ export default function HubTenant({
       {/* ========================================================================= */}
       {/* VIEW A: TENANT LIST & ENTER-BY-ID (Customer Hub View) */}
       {/* ========================================================================= */}
-      {!selectedTenant && !isManagerMode && !tenantNotFound && (
+      {!selectedTenant && !isManagerMode && !tenantNotFound && !tenantLoadError && !resolvingInitialTenant && (
         <div className="space-y-6">
-          {/* If resolving a direct ?tenant=CODE link, show minimal spinner without "Loading resident storefronts..." */}
-          {resolvingInitialTenant ? (
-            <div className="bg-white border border-neutral-200 rounded-3xl p-10 text-center text-neutral-700 font-bold text-sm shadow-sm">
-              Opening storefront…
-            </div>
-          ) : (
-            <>
+          <>
               {/* Top Bar: Search & Enter by ID box */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2 relative">
@@ -1409,7 +1543,6 @@ export default function HubTenant({
                 </div>
               )}
             </>
-          )}
         </div>
       )}
 

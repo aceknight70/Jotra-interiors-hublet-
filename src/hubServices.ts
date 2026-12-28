@@ -407,45 +407,54 @@ export async function fetchAllTenants(): Promise<JotraTenant[]> {
   }));
 }
 
-export async function getTenantByCode(code: string): Promise<JotraTenant | null> {
-  const clean = code.trim();
-  if (!clean) return null;
+export type TenantLookupResult =
+  | { status: 'found'; tenant: JotraTenant }
+  | { status: 'not_found'; tenant: null }
+  | { status: 'error'; tenant: null; error: unknown };
 
-  // 1. Try exact referral code match
-  const { data, error } = await supabase
-    .from('jotra_tenants')
-    .select('*')
-    .ilike('referral_code', clean.toUpperCase())
-    .limit(1);
+function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
 
-  if (!error && data && data.length > 0) {
-    return data[0] as JotraTenant;
+export async function lookupTenantByCode(code: string): Promise<TenantLookupResult> {
+  const clean = (code || '').trim();
+  if (!clean) {
+    return { status: 'not_found', tenant: null };
   }
 
-  // 2. Try tenant name match (e.g. RueRack, Shed's RueRack)
-  const { data: nameMatches } = await supabase
-    .from('jotra_tenants')
-    .select('*')
-    .ilike('tenant_name', `%${clean}%`)
-    .limit(1);
-
-  if (nameMatches && nameMatches.length > 0) {
-    return nameMatches[0] as JotraTenant;
-  }
-
-  // 3. Fallback: RueRack alias to SHEDRACK01
-  if (clean.toUpperCase().includes('RUERACK')) {
-    const { data: ruerackMatch } = await supabase
+  const pattern = escapeIlikePattern(clean);
+  try {
+    const { data, error } = await supabase
       .from('jotra_tenants')
       .select('*')
-      .ilike('referral_code', 'SHEDRACK01')
+      .ilike('referral_code', pattern)
+      .ilike('status', 'active')
       .limit(1);
-    if (ruerackMatch && ruerackMatch.length > 0) {
-      return ruerackMatch[0] as JotraTenant;
-    }
-  }
 
-  return null;
+    if (error) {
+      console.error('Error looking up tenant by referral_code:', clean, error);
+      return { status: 'error', tenant: null, error };
+    }
+
+    if (Array.isArray(data) && data.length > 0) {
+      return { status: 'found', tenant: data[0] as JotraTenant };
+    }
+
+    return { status: 'not_found', tenant: null };
+  } catch (err) {
+    console.error('Network error looking up tenant by referral_code:', clean, err);
+    return { status: 'error', tenant: null, error: err };
+  }
+}
+
+export async function getTenantByCode(code: string): Promise<JotraTenant | null> {
+  const result = await lookupTenantByCode(code);
+  if (result.status === 'error') {
+    throw result.error instanceof Error
+      ? result.error
+      : new Error('We could not load this space.');
+  }
+  return result.tenant;
 }
 
 export async function logTenantTraffic(tenantId: string, source: 'referral' | 'discovery'): Promise<void> {

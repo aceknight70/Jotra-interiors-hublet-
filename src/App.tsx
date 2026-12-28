@@ -15,7 +15,7 @@ import PublicProofPage from './components/PublicProofPage';
 import CategoryPage from './components/CategoryPage';
 import EntrancePage from './components/EntrancePage';
 import DraggableFloatingButtons from './components/DraggableFloatingButtons';
-import { JotraTenant, getTenantByCode } from './hubServices';
+import { JotraTenant, TenantLookupResult, lookupTenantByCode } from './hubServices';
 import {
   ActiveReferral,
   AdminSession,
@@ -72,33 +72,37 @@ const TikTokBrandIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+function readRouteFromWindow(): { view: string; ally: string | null; tenant: string | null; proof: string | null } {
+  if (typeof window === 'undefined') {
+    return { view: 'entrance', ally: null, tenant: null, proof: null };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const proof = params.get('proof')?.trim() || null;
+  const ally = params.get('ally')?.trim() || null;
+  const tenant = params.get('tenant')?.trim() || null;
+  if (proof) {
+    return { view: 'proof', ally: null, tenant: null, proof };
+  }
+  if (tenant) {
+    return { view: 'hubtenant', ally: null, tenant: tenant.toUpperCase(), proof: null };
+  }
+  if (ally) {
+    return { view: 'hubally', ally, tenant: null, proof: null };
+  }
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (cleanPath === '/storefront') {
+    return { view: 'client', ally: null, tenant: null, proof: null };
+  }
+  const categoryPage = getCategoryPageByPath(cleanPath);
+  if (categoryPage) {
+    return { view: categoryPage.viewKey, ally: null, tenant: null, proof: null };
+  }
+  return { view: 'entrance', ally: null, tenant: null, proof: null };
+}
+
 export default function App() {
   // Synchronous URL param & pathname check to skip entrance page on ?proof, ?tenant, ?ally, /storefront, or category pages
-  const [routeInfo] = useState(() => {
-    if (typeof window === 'undefined') return { view: 'entrance', ally: null, tenant: null, proof: null };
-    const params = new URLSearchParams(window.location.search);
-    const proof = params.get('proof');
-    const ally = params.get('ally');
-    const tenant = params.get('tenant');
-    if (proof) {
-      return { view: 'proof', ally: null, tenant: null, proof };
-    }
-    if (tenant) {
-      return { view: 'hubtenant', ally: null, tenant: tenant.trim().toUpperCase(), proof: null };
-    }
-    if (ally) {
-      return { view: 'hubally', ally, tenant: null, proof: null };
-    }
-    const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-    if (cleanPath === '/storefront') {
-      return { view: 'client', ally: null, tenant: null, proof: null };
-    }
-    const categoryPage = getCategoryPageByPath(cleanPath);
-    if (categoryPage) {
-      return { view: categoryPage.viewKey, ally: null, tenant: null, proof: null };
-    }
-    return { view: 'entrance', ally: null, tenant: null, proof: null };
-  });
+  const [routeInfo] = useState(readRouteFromWindow);
 
   const [view, setViewState] = useState<string>(routeInfo.view);
   const [headerThumbMissing, setHeaderThumbMissing] = useState(false);
@@ -148,70 +152,77 @@ export default function App() {
       if (num) setJotraWhatsappNumber(num);
     });
 
-    // Dynamic param update if changed post-mount
-    const params = new URLSearchParams(window.location.search);
-    const proof = params.get('proof');
-    const ally = params.get('ally');
-    const tenant = params.get('tenant');
-    if (proof && proof !== proofParamToken) {
-      setProofParamToken(proof);
-      setViewState('proof');
-    } else if (ally && ally !== allyParamCode) {
-      setAllyParamCode(ally);
-      setViewState('hubally');
-    } else if (tenant) {
-      const cleanTenant = tenant.trim().toUpperCase();
-      if (cleanTenant && cleanTenant !== tenantParamCode) {
-        setTenantParamCode(cleanTenant);
-        setViewState('hubtenant');
+    const syncRouteFromUrl = () => {
+      const next = readRouteFromWindow();
+      setProofParamToken(next.proof);
+      setAllyParamCode(next.ally);
+      setTenantParamCode(next.tenant);
+      setViewState(next.view);
+      if (next.tenant) {
+        setUnrecognisedCodeMsg(null);
       }
+    };
+
+    // Re-check URL parameters immediately after mount (covers arriving from entrance page or redirects)
+    const mountedRoute = readRouteFromWindow();
+    if (mountedRoute.proof && mountedRoute.proof !== proofParamToken) {
+      setProofParamToken(mountedRoute.proof);
+      setViewState('proof');
+    } else if (mountedRoute.ally && mountedRoute.ally !== allyParamCode) {
+      setAllyParamCode(mountedRoute.ally);
+      setViewState('hubally');
+    } else if (mountedRoute.tenant) {
+      if (mountedRoute.tenant !== tenantParamCode) {
+        setTenantParamCode(mountedRoute.tenant);
+        setUnrecognisedCodeMsg(null);
+      }
+      setViewState('hubtenant');
     }
 
     const handlePopState = () => {
-      const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-      if (cleanPath === '/storefront') {
-        setViewState('client');
-        return;
-      }
-      const cat = getCategoryPageByPath(cleanPath);
-      if (cat) {
-        setViewState(cat.viewKey);
-      } else {
-        setViewState('entrance');
-      }
+      syncRouteFromUrl();
+    };
+    const handlePageShow = () => {
+      syncRouteFromUrl();
     };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
   }, []);
 
-  // Resolve ?tenant=CODE once per code: log visit once per session, store referral code in memory + sessionStorage
+  const applyResolvedTenantBanner = (codeFallback: string, result: TenantLookupResult) => {
+    if (result.status === 'found') {
+      const codeToStore = (result.tenant.referral_code || codeFallback).trim().toUpperCase();
+      const ref: ActiveReferral = {
+        referral_code: codeToStore,
+        tenant_name: result.tenant.tenant_name,
+      };
+      setActiveReferral(ref);
+      saveActiveReferralToSession(ref);
+      setUnrecognisedCodeMsg(null);
+      rpcJotraLogTenantVisit(codeToStore, 'link');
+    } else if (result.status === 'not_found') {
+      setUnrecognisedCodeMsg('That link code was not recognised');
+    } else {
+      // Network or database error: never falsely claim the code was not recognised
+      setUnrecognisedCodeMsg(null);
+    }
+  };
+
+  // Resolve ?tenant=CODE directly from the database: never show "not recognised" while loading or on error
   useEffect(() => {
     if (!tenantParamCode) return;
     const cleanCode = tenantParamCode.trim().toUpperCase();
     if (!cleanCode) return;
     let active = true;
+    setUnrecognisedCodeMsg(null);
     (async () => {
-      try {
-        const found = await getTenantByCode(cleanCode);
-        if (!active) return;
-        if (found) {
-          const codeToStore = (found.referral_code || cleanCode).trim().toUpperCase();
-          const ref: ActiveReferral = {
-            referral_code: codeToStore,
-            tenant_name: found.tenant_name,
-          };
-          setActiveReferral(ref);
-          saveActiveReferralToSession(ref);
-          setUnrecognisedCodeMsg(null);
-          rpcJotraLogTenantVisit(codeToStore, 'link');
-        } else {
-          setUnrecognisedCodeMsg('That link code was not recognised');
-        }
-      } catch {
-        if (active) {
-          setUnrecognisedCodeMsg('That link code was not recognised');
-        }
-      }
+      const result = await lookupTenantByCode(cleanCode);
+      if (!active) return;
+      applyResolvedTenantBanner(cleanCode, result);
     })();
     return () => {
       active = false;
@@ -1089,6 +1100,7 @@ export default function App() {
             adminSession={adminSession}
             onRequestLogin={() => openLoginModal('hubtenant')}
             initialCode={tenantParamCode}
+            onTenantLookupResolved={(code, result) => applyResolvedTenantBanner(code, result)}
             onSetReferralBanner={handleSetReferralFromTenant}
             onGoToShowroom={() => {
               rpcJotraLogTenantInterest({ referralCode: activeReferralCode, action: 'enter_showroom' });
